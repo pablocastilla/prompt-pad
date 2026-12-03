@@ -71,7 +71,7 @@ test.describe('Claude Code launcher script', () => {
 
       const ps1 = readLatestFile(testDir, 'launch-script-', '.ps1');
       expect(ps1).toContain("Set-Location -LiteralPath 'C:\\projects\\demo'");
-      expect(ps1).toContain("$claudeArgs = @('--model', 'sonnet', '--permission-mode', 'bypassPermissions', 'Read the file at");
+      expect(ps1).toContain("$claudeArgs = @('--model', 'sonnet', '--permission-mode', 'bypassPermissions', 'Hello sonnet");
       expect(ps1).toContain('& claude @claudeArgs');
       expect(ps1).not.toContain('--full-auto');
 
@@ -184,7 +184,8 @@ test.describe('Claude Code launcher script', () => {
 
       const sh = readLatestFile(testDir, 'launch-script-', '.sh');
       expect(sh).toContain('claude "--model" "opus" "--permission-mode" "bypassPermissions"');
-      expect(sh).toContain('Read the file at ');
+      expect(sh).toContain('Hello opus');
+      expect(sh).not.toContain('Read the file at');
 
       await app.close();
       app = null;

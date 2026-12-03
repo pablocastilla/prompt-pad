@@ -95,6 +95,31 @@ fn tail_chars(s: &str, max_chars: usize) -> String {
     s.chars().skip(total - max_chars).collect()
 }
 
+/// Drops Prompt Pad's trailing metadata comment so the board shows the prompt
+/// itself; legacy seeds still collapse to their one-line summary.
+fn seed_aware_text(text: &str) -> String {
+    static COMMENT_RE: OnceLock<Regex> = OnceLock::new();
+    static SUMMARY_RE: OnceLock<Regex> = OnceLock::new();
+
+    let cleaned = text.replace("\r\n", "\n");
+    if cleaned.contains("pp-prompt-") {
+        let comment_re =
+            COMMENT_RE.get_or_init(|| Regex::new(r"(?is)\s*<!--\s*prompt-pad:.*?-->").unwrap());
+        let without_comment = comment_re.replace_all(&cleaned, "");
+        if without_comment != cleaned {
+            return without_comment.trim().to_string();
+        }
+        let summary_re = SUMMARY_RE
+            .get_or_init(|| Regex::new(r"(?i)Summary of the file content:\s*(.+)").unwrap());
+        if let Some(caps) = summary_re.captures(&cleaned)
+            && let Some(m) = caps.get(1)
+        {
+            return m.as_str().trim().to_string();
+        }
+    }
+    cleaned
+}
+
 fn parse_object(data: Option<&str>) -> Map<String, Value> {
     let Some(raw) = data else {
         return Map::new();
@@ -261,16 +286,21 @@ fn content_activity(content: Option<&Value>, role: &str, message_id: &str) -> Ve
         };
         let ptype = part.get("type").and_then(|v| v.as_str()).unwrap_or("");
         if ptype == "text" {
-            if let Some(text) = part.get("text").and_then(|v| v.as_str())
-                && !text.trim().is_empty()
-            {
-                out.push(OpenCodeActivity {
-                    id: format!("{message_id}:{index}"),
-                    role: role.to_string(),
-                    activity_type: OpenCodeActivityType::Text,
-                    text: tail_chars(text, 6000),
-                    ..Default::default()
-                });
+            if let Some(text) = part.get("text").and_then(|v| v.as_str()) {
+                let display = seed_aware_text(text);
+                if !display.trim().is_empty() {
+                    out.push(OpenCodeActivity {
+                        id: format!("{message_id}:{index}"),
+                        role: role.to_string(),
+                        activity_type: OpenCodeActivityType::Text,
+                        text: if role == "user" {
+                            head_chars(&display, 6000)
+                        } else {
+                            tail_chars(&display, 6000)
+                        },
+                        ..Default::default()
+                    });
+                }
             }
         } else if ptype == "tool" {
             let empty_map = Map::new();
@@ -685,16 +715,21 @@ pub fn read_opencode_sessions(
                 let value = parse_object(Some(&part_data));
                 let ptype = value.get("type").and_then(|t| t.as_str()).unwrap_or("");
                 if ptype == "text" {
-                    if let Some(text) = value.get("text").and_then(|t| t.as_str())
-                        && !text.trim().is_empty()
-                    {
-                        activity.push(OpenCodeActivity {
-                            id: part_id,
-                            role: info_role.to_string(),
-                            activity_type: OpenCodeActivityType::Text,
-                            text: tail_chars(text, 6000),
-                            ..Default::default()
-                        });
+                    if let Some(text) = value.get("text").and_then(|t| t.as_str()) {
+                        let display = seed_aware_text(text);
+                        if !display.trim().is_empty() {
+                            activity.push(OpenCodeActivity {
+                                id: part_id,
+                                role: info_role.to_string(),
+                                activity_type: OpenCodeActivityType::Text,
+                                text: if info_role == "user" {
+                                    head_chars(&display, 6000)
+                                } else {
+                                    tail_chars(&display, 6000)
+                                },
+                                ..Default::default()
+                            });
+                        }
                     }
                 } else if ptype == "tool" {
                     let name = value
@@ -1438,6 +1473,16 @@ mod tests {
         )
         .unwrap();
         conn
+    }
+
+    #[test]
+    fn prompt_pad_seed_comment_is_hidden_from_the_board() {
+        let seed = "Eres un experto.\n\nArregla el panel.\n\n<!-- prompt-pad: pp-prompt-4.txt | summary: Arregla el panel. -->";
+        assert_eq!(seed_aware_text(seed), "Eres un experto.\n\nArregla el panel.");
+        assert_eq!(
+            seed_aware_text("Read the file at C:\\tmp\\pp-prompt-1.txt. Summary of the file content: Add dark mode."),
+            "Add dark mode."
+        );
     }
 
     #[test]

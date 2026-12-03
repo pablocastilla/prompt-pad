@@ -528,6 +528,7 @@ test.describe('Provider picker navigation', () => {
       await page.locator('.model-picker-list .model-picker-item').first().click();
       await expect(page.locator('.model-picker-overlay')).not.toBeVisible({ timeout: 5000 });
 
+      await expect.poll(() => readLaunchCalls(testDir).length, { timeout: 5000 }).toBe(1);
       const calls = readLaunchCalls(testDir);
       expect(calls).toHaveLength(1);
       expect(calls[0].tool).toBe('claude-code');
@@ -569,6 +570,7 @@ test.describe('Provider picker navigation', () => {
       await page.locator('.model-picker-list .model-picker-item').first().click();
       await expect(page.locator('.model-picker-overlay')).not.toBeVisible({ timeout: 5000 });
 
+      await expect.poll(() => readLaunchCalls(testDir).length, { timeout: 5000 }).toBe(1);
       const calls = readLaunchCalls(testDir);
       expect(calls).toHaveLength(1);
       expect(calls[0].tool).toBe('codex');
@@ -761,6 +763,7 @@ test.describe('Provider picker navigation', () => {
       await page.locator('.model-picker-list .model-picker-item').first().click();
       await expect(page.locator('.model-picker-overlay')).not.toBeVisible({ timeout: 5000 });
 
+      await expect.poll(() => readLaunchCalls(testDir).length, { timeout: 5000 }).toBe(1);
       const calls = readLaunchCalls(testDir);
       expect(calls).toHaveLength(1);
       expect(calls[0].tool).toBe('codex');

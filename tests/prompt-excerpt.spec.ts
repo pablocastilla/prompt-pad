@@ -16,7 +16,7 @@ async function runExcerptViaLaunch(
   testDir: string,
   prompt: string,
   phraseRanges?: Array<{ start: number; end: number }>,
-): Promise<{ summary: string; title: string; launchDir: string }> {
+): Promise<{ summary: string; title: string; launchDir: string; text: string }> {
   const existing = new Set(
     fs.readdirSync(testDir).filter(f => f.startsWith('launch-call-') && f.endsWith('.json')),
   );
@@ -47,10 +47,10 @@ async function runExcerptViaLaunch(
   const sendPayload = JSON.parse(fs.readFileSync(path.join(launchDir, `pp-send-${id}.json`), 'utf8'));
   const createPayload = JSON.parse(fs.readFileSync(path.join(launchDir, `pp-create-${id}.json`), 'utf8'));
   const text = String(sendPayload.parts[0].text);
-  const marker = 'Summary of the file content: ';
-  const idx = text.indexOf(marker);
-  const summary = idx >= 0 ? text.slice(idx + marker.length) : '';
-  return { summary, title: String(createPayload.title), launchDir };
+  // The prompt-first seed keeps the session title summary in a trailing comment.
+  const summaryMatch = text.match(/\| summary: (.*?) -->/);
+  const summary = summaryMatch ? summaryMatch[1] : '';
+  return { summary, title: String(createPayload.title), launchDir, text };
 }
 
 test.describe('promptExcerpt task extractor (Rust Tauri binary)', () => {
@@ -70,8 +70,11 @@ test.describe('promptExcerpt task extractor (Rust Tauri binary)', () => {
         'Itera hasta que lo tengas, prueba toda la funcionalidad con playwright.',
       ].join('\n');
 
-      const { summary, launchDir } = await runExcerptViaLaunch(app, testDir, prompt);
+      const result = await runExcerptViaLaunch(app, testDir, prompt);
+      const { summary, launchDir } = result;
       launchDirs.push(launchDir);
+      expect(result.text.startsWith(prompt)).toBe(true);
+      expect(result.text).not.toMatch(/^Read the file at/);
       expect(summary).toContain('puede ser que a partir de 70 no se puedan almacenar más sesiones');
       expect(summary).not.toContain('Eres un experto');
       expect(summary).not.toContain('Vete a la rama develop');

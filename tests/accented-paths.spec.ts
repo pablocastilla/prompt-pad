@@ -229,7 +229,8 @@ test.describe('Launch with accented folder paths', () => {
       const lastScript = scripts[scripts.length - 1];
       expect(lastScript).toContain("Set-Location -LiteralPath 'C:\\Users\\José\\proyectos\\solución'");
       expect(lastScript).toContain("$ocArgs = @('--standalone', '--prompt'");
-      expect(lastScript).toContain("Summary of the file content: Mira a ver qué ha pasado aquí y proponme una solución. Tildes: á é í ó ú ñ");
+      expect(lastScript).toContain(accentedPrompt);
+      expect(lastScript).toContain("| summary: Mira a ver qué ha pasado aquí y proponme una solución. Tildes: á é í ó ú ñ -->");
       expect(lastScript).not.toContain('Ã');
 
       await app.close();

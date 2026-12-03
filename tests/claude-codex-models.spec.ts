@@ -99,6 +99,7 @@ test.describe('Claude Code model picker and launch', () => {
       await page.locator('.model-picker-item-label', { hasText: /^Haiku \(latest\)$/ }).click();
       await expect(page.locator('.model-picker-overlay')).not.toBeVisible({ timeout: 5000 });
 
+      await expect.poll(() => readLaunchCalls(testDir).length, { timeout: 5000 }).toBe(1);
       const calls = readLaunchCalls(testDir);
       expect(calls).toHaveLength(1);
       expect(calls[0].tool).toBe('claude-code');
@@ -112,7 +113,9 @@ test.describe('Claude Code model picker and launch', () => {
       const meta = readLastLaunchMeta(testDir);
       expect(meta.model).toBe('haiku');
       expect(meta.interactive).toBe(true);
-      expect(meta.message).toContain('Summary of the file content:');
+      expect(meta.message).toContain('Refactor the launch scripts.');
+      expect(meta.message).toContain('| summary: Refactor the launch scripts.');
+      expect(meta.message.startsWith('Refactor the launch scripts.')).toBe(true);
       expect(fs.readFileSync(meta.promptPath, 'utf-8')).toBe('Refactor the launch scripts.');
 
       await app.close();
@@ -177,6 +180,7 @@ test.describe('OpenAI Codex model picker and launch', () => {
       await page.locator('.model-picker-item-label', { hasText: /^Default \(Codex config\)$/ }).click();
       await expect(page.locator('.model-picker-overlay')).not.toBeVisible({ timeout: 5000 });
 
+      await expect.poll(() => readLaunchCalls(testDir).length, { timeout: 5000 }).toBe(1);
       const calls = readLaunchCalls(testDir);
       expect(calls).toHaveLength(1);
       expect(calls[0].tool).toBe('codex');
@@ -219,6 +223,7 @@ test.describe('OpenAI Codex model picker and launch', () => {
       }
       await expect(page.locator('.model-picker-overlay')).not.toBeVisible({ timeout: 5000 });
 
+      await expect.poll(() => readLaunchCalls(testDir).length, { timeout: 5000 }).toBe(1);
       const calls = readLaunchCalls(testDir);
       expect(calls).toHaveLength(1);
       expect(calls[0].tool).toBe('codex');

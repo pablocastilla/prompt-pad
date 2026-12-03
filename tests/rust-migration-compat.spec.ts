@@ -7,6 +7,10 @@ import * as path from 'path';
 import { removeTestDir } from './helpers';
 import { launchTauriApp, type TauriAppInstance } from './tauriApp';
 
+const APP_VERSION: string = JSON.parse(
+  fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'),
+).version;
+
 function getTempDir(prefix: string): string {
   const dir = path.join(os.tmpdir(), `${prefix}-${crypto.randomUUID()}`);
   fs.mkdirSync(dir, { recursive: true });
@@ -14,13 +18,13 @@ function getTempDir(prefix: string): string {
 }
 
 test.describe('Rust 4.0.0 migration compatibility', () => {
-  test('getAppVersion() returns 4.0.0', async () => {
+  test(`getAppVersion() returns ${APP_VERSION}`, async () => {
     const testDir = getTempDir('pp-compat-ver');
     let app: TauriAppInstance | null = null;
     try {
       app = await launchTauriApp(testDir);
       const version = await app.page.evaluate(() => window.electronAPI.getAppVersion());
-      expect(version).toBe('4.0.0');
+      expect(version).toBe(APP_VERSION);
 
       await app.close();
       app = null;

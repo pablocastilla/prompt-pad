@@ -74,8 +74,9 @@ test.describe('OpenCode launch (OpenCode 2 architecture)', () => {
       // launch first creates a shared v2 session (covered by the OpenCode 2 API
       // suite) and only uses this script when no service is reachable.
       expect(script).toMatch(/\$env:OPENCODE_CONFIG = '[^']+pp-model\.json'/);
-      expect(script).toContain("$ocArgs = @('--standalone', '--prompt', 'Read the file at");
-      expect(script).toContain("Summary of the file content: v1 script test'");
+      expect(script).toMatch(/\$ocArgs = @\('--standalone', '--prompt', 'v1 script test/);
+      expect(script).toMatch(/<!-- prompt-pad: pp-prompt-[^ ]+ \| summary: v1 script test -->/);
+      expect(script).not.toContain('Read the file at');
       expect(script).toContain('& $opencodePath @ocArgs');
       expect(script).not.toContain("'attach'");
       expect(script).not.toContain("'serve'");
@@ -88,7 +89,7 @@ test.describe('OpenCode launch (OpenCode 2 architecture)', () => {
     }
   });
 
-  test('opencode launch seed message embeds a single-line excerpt of the prompt file content', async () => {
+  test('opencode launch seed starts with the prompt in the user\'s own voice', async () => {
     const testDir = getTestDir();
     let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
@@ -138,29 +139,28 @@ test.describe('OpenCode launch (OpenCode 2 architecture)', () => {
 
       // The seed message lives in the payload file the script posts to the
       // shared server (pp-send-<id>.json inside the launch temp dir).
-      const payloads = fs.readdirSync(os.tmpdir())
-        .filter(f => f.startsWith('pp-launch-'))
-        .map(f => path.join(os.tmpdir(), f))
-        .map(d => fs.readdirSync(d).filter(f => f.startsWith('pp-send-') && f.endsWith('.json')).map(f => path.join(d, f)))
-        .flat();
-      expect(payloads.length).toBeGreaterThan(0);
-      const payload = JSON.parse(fs.readFileSync(payloads.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0], 'utf-8'));
+      const calls = fs.readdirSync(testDir).filter(f => f.startsWith('launch-call-') && f.endsWith('.json'));
+      expect(calls).toHaveLength(1);
+      const id = calls[0].replace(/^launch-call-/, '').replace(/\.json$/, '');
+      const payload = JSON.parse(fs.readFileSync(path.join(os.tmpdir(), `pp-launch-${id}`, `pp-send-${id}.json`), 'utf-8'));
       const text = payload.parts[0].text;
 
-      // The seed message must include a flattened excerpt of the prompt content
-      // so the CLI session summary in its history describes the prompt, not a
-      // generic "Read the file ..." string.
-      expect(text).toContain('Summary of the file content: Fix the login timeout bug in auth service');
+      // The launched message opens with the prompt itself, in the user's voice,
+      // instead of an English "Read the file..." wrapper.
+      expect(text.startsWith(longPrompt)).toBe(true);
+      expect(text).not.toMatch(/^Read the file at/);
+      // The trailing metadata comment keeps the flattened excerpt for titles.
+      expect(text).toContain('| summary: Fix the login timeout bug in auth service');
       // Newlines must be collapsed to spaces inside the excerpt
       expect(text).toContain('auth service Steps to reproduce: 1. Open the app 2. Wait 30 minutes');
-      expect(text).not.toMatch(/Steps to reproduce:\n/);
+      expect(text).not.toMatch(/\| summary: [^\n]*Steps to reproduce:\n/);
     } finally {
       if (app) await app.close();
       removeTestDir(testDir);
     }
   });
 
-  test('opencode launch seed message truncates very long prompts with an ellipsis', async () => {
+  test('opencode launch seed keeps ordinary prompts inline and caps only the summary', async () => {
     const testDir = getTestDir();
     let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
@@ -193,21 +193,74 @@ test.describe('OpenCode launch (OpenCode 2 architecture)', () => {
       await app.close();
       app = null;
 
-      // Excerpt is capped (200 chars) and ends with an ellipsis; the tail of the
-      // prompt must not leak into the seed message.
-      const payloads = fs.readdirSync(os.tmpdir())
-        .filter(f => f.startsWith('pp-launch-'))
-        .map(f => path.join(os.tmpdir(), f))
-        .map(d => fs.readdirSync(d).filter(f => f.startsWith('pp-send-') && f.endsWith('.json')).map(f => path.join(d, f)))
-        .flat();
-      expect(payloads.length).toBeGreaterThan(0);
-      const payload = JSON.parse(fs.readFileSync(payloads.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0], 'utf-8'));
+      // A 511-character prompt now travels inline in full, in its own voice.
+      const calls = fs.readdirSync(testDir).filter(f => f.startsWith('launch-call-') && f.endsWith('.json'));
+      expect(calls).toHaveLength(1);
+      const id = calls[0].replace(/^launch-call-/, '').replace(/\.json$/, '');
+      const payload = JSON.parse(fs.readFileSync(path.join(os.tmpdir(), `pp-launch-${id}`, `pp-send-${id}.json`), 'utf-8'));
       const text = payload.parts[0].text;
-      expect(text).toContain('Summary of the file content: xxx');
-      expect(text).toMatch(/Summary of the file content: x{199}…/);
-      expect(text).not.toContain('END-MARKER');
+      expect(text.startsWith(longPrompt)).toBe(true);
+      expect(text).not.toContain('Read the file at');
+      // Only the trailing metadata summary is capped (200 chars, ellipsis) so
+      // session titles stay short.
+      expect(text).toMatch(/\| summary: x{199}… -->/);
       // The model travels with the prompt too
       expect(payload.model).toEqual({ providerID: 'opencode', modelID: 'glm-5.3-flash' });
+    } finally {
+      if (app) await app.close();
+      removeTestDir(testDir);
+    }
+  });
+
+  test('oversized prompts are inlined up to the budget and the rest stays in the prompt file', async () => {
+    const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
+    try {
+      saveTestSettings(testDir);
+      fs.writeFileSync(path.join(testDir, 'launches.json'), JSON.stringify([
+        { id: 'l1', name: 'Oversized Prompt Test', folder: '/tmp' },
+      ]));
+      fs.writeFileSync(path.join(testDir, 'phrases.json'), '[]');
+      fs.writeFileSync(path.join(testDir, 'mock-opencode-models.json'), JSON.stringify([
+        { id: 'opencode/glm-5.3-flash', label: 'GLM 5.3 Flash' },
+      ]));
+
+      const longPrompt = 'z'.repeat(12500) + ' PP-LONG-TAIL';
+
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
+
+      await page.locator('.activity-btn').first().click();
+      await page.locator('.editor-textarea').fill(longPrompt);
+
+      await page.keyboard.press('Control+Shift+1');
+      await expect(page.locator('.provider-picker-list')).toBeVisible();
+      await page.keyboard.press('1');
+      await expect(page.locator('.model-picker-list')).toBeVisible({ timeout: 5000 });
+      await page.locator('.model-picker-item').first().click();
+      await expect(page.locator('.model-picker-overlay')).not.toBeVisible();
+      await page.waitForTimeout(500);
+
+      await app.close();
+      app = null;
+
+      const calls = fs.readdirSync(testDir).filter(f => f.startsWith('launch-call-') && f.endsWith('.json'));
+      expect(calls).toHaveLength(1);
+      const id = calls[0].replace(/^launch-call-/, '').replace(/\.json$/, '');
+      const launchDir = path.join(os.tmpdir(), `pp-launch-${id}`);
+      const payload = JSON.parse(fs.readFileSync(path.join(launchDir, `pp-send-${id}.json`), 'utf-8'));
+      const text = payload.parts[0].text;
+
+      // The message still opens with the user's prompt text (12,000 chars), then
+      // points at the file for the rest instead of wrapping it in English first.
+      expect(text.startsWith('z'.repeat(12000))).toBe(true);
+      expect(text).toContain('…');
+      expect(text).toContain('(The rest of my prompt is in');
+      expect(text).not.toContain('PP-LONG-TAIL');
+      expect(text).not.toMatch(/^Read the file at/);
+      // The temp file keeps the full prompt intact.
+      expect(fs.readFileSync(path.join(launchDir, `pp-prompt-${id}.txt`), 'utf-8')).toBe(longPrompt);
     } finally {
       if (app) await app.close();
       removeTestDir(testDir);
@@ -217,6 +270,7 @@ test.describe('OpenCode launch (OpenCode 2 architecture)', () => {
   test('opencode option 1 creates pp-model.json in launch directory with selected model', async () => {
     const testDir = getTestDir();
     let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
+    let launchDir: string | null = null;
     try {
       saveTestSettings(testDir);
       fs.writeFileSync(path.join(testDir, 'launches.json'), JSON.stringify([
@@ -245,17 +299,16 @@ test.describe('OpenCode launch (OpenCode 2 architecture)', () => {
       await app.close();
       app = null;
 
-      // Find the created pp-model.json in os.tmpdir
-      const launchDirs = fs.readdirSync(os.tmpdir()).filter(f => f.startsWith('pp-launch-'));
-      const modelFiles = launchDirs
-        .map(d => path.join(os.tmpdir(), d, 'pp-model.json'))
-        .filter(f => fs.existsSync(f));
-      expect(modelFiles.length).toBeGreaterThan(0);
-      const latestModelFile = modelFiles.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
-      const modelContent = JSON.parse(fs.readFileSync(latestModelFile, 'utf-8'));
+      // Read this test's own launch directory, never another test's model file.
+      const calls = fs.readdirSync(testDir).filter(f => f.startsWith('launch-call-') && f.endsWith('.json'));
+      expect(calls).toHaveLength(1);
+      const id = calls[0].replace(/^launch-call-/, '').replace(/\.json$/, '');
+      launchDir = path.join(os.tmpdir(), `pp-launch-${id}`);
+      const modelContent = JSON.parse(fs.readFileSync(path.join(launchDir, 'pp-model.json'), 'utf-8'));
       expect(modelContent.model).toBe('opencode-go/glm-5.3-flash');
     } finally {
       if (app) await app.close();
+      if (launchDir) removeTestDir(launchDir);
       removeTestDir(testDir);
     }
   });

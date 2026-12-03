@@ -182,6 +182,7 @@ fn text_from_blocks(content: Option<&Value>) -> String {
 fn seed_aware_text(text: &str) -> String {
     static SEED_RE: OnceLock<Regex> = OnceLock::new();
     static SUMMARY_RE: OnceLock<Regex> = OnceLock::new();
+    static COMMENT_RE: OnceLock<Regex> = OnceLock::new();
     static WS_RE: OnceLock<Regex> = OnceLock::new();
 
     let cleaned = text.replace("\r\n", "\n");
@@ -189,6 +190,23 @@ fn seed_aware_text(text: &str) -> String {
     if cleaned.is_empty() {
         return String::new();
     }
+
+    let ws_re = WS_RE.get_or_init(|| Regex::new(r"\s+").unwrap());
+
+    // New prompt-first seed: the message opens with the prompt itself and ends
+    // with a Prompt Pad metadata comment. Show the prompt, not the metadata.
+    if cleaned.contains("pp-prompt-") {
+        let comment_re =
+            COMMENT_RE.get_or_init(|| Regex::new(r"(?is)\s*<!--\s*prompt-pad:.*?-->").unwrap());
+        let without_comment = comment_re.replace_all(cleaned, "");
+        if without_comment != cleaned {
+            let prompt = without_comment.trim();
+            if !prompt.is_empty() {
+                return head_chars(prompt, MAX_TOOL_TEXT);
+            }
+        }
+    }
+
     let seed_re = SEED_RE.get_or_init(|| Regex::new(r"(?i)pp-prompt-|Read the file at").unwrap());
     if seed_re.is_match(cleaned) {
         let summary_re =
@@ -196,12 +214,34 @@ fn seed_aware_text(text: &str) -> String {
         if let Some(caps) = summary_re.captures(cleaned)
             && let Some(m) = caps.get(1)
         {
-            let ws_re = WS_RE.get_or_init(|| Regex::new(r"\s+").unwrap());
             let collapsed = ws_re.replace_all(m.as_str(), " ");
             return head_chars(collapsed.trim(), 200);
         }
     }
     head_chars(cleaned, MAX_TOOL_TEXT)
+}
+
+/// Session titles prefer the compact summary stored in the seed metadata
+/// comment; otherwise they fall back to the seed-aware message text.
+fn seed_aware_title(text: &str) -> String {
+    static COMMENT_SUMMARY_RE: OnceLock<Regex> = OnceLock::new();
+    static WS_RE: OnceLock<Regex> = OnceLock::new();
+
+    if let Some(caps) = COMMENT_SUMMARY_RE
+        .get_or_init(|| {
+            Regex::new(r"(?is)<!--\s*prompt-pad:[^>\n]*\|\s*summary:\s*(.*?)\s*-->").unwrap()
+        })
+        .captures(text)
+        && let Some(summary) = caps.get(1)
+    {
+        let ws_re = WS_RE.get_or_init(|| Regex::new(r"\s+").unwrap());
+        let collapsed = ws_re.replace_all(summary.as_str(), " ");
+        let title = head_chars(collapsed.trim(), 200);
+        if !title.is_empty() {
+            return title;
+        }
+    }
+    seed_aware_text(text)
 }
 
 fn claude_user_text(entry: &Map<String, Value>) -> String {
@@ -238,7 +278,7 @@ fn first_claude_title(entries: &[Map<String, Value>]) -> String {
         if entry.get("isSidechain").and_then(|v| v.as_bool()) == Some(true) {
             continue;
         }
-        let title = seed_aware_text(&claude_user_text(entry));
+        let title = seed_aware_title(&claude_user_text(entry));
         if !title.is_empty() {
             return head_chars(&title, 120);
         }
@@ -263,7 +303,7 @@ fn first_codex_title(entries: &[Map<String, Value>]) -> String {
             && ptype == "message"
             && payload.get("role").and_then(|r| r.as_str()) == Some("user")
         {
-            let title = seed_aware_text(&codex_content(payload));
+            let title = seed_aware_title(&codex_content(payload));
             if !title.is_empty() {
                 return head_chars(&title, 120);
             }
@@ -272,7 +312,7 @@ fn first_codex_title(entries: &[Map<String, Value>]) -> String {
             && ptype == "user_message"
             && let Some(msg) = payload.get("message").and_then(|m| m.as_str())
         {
-            let title = seed_aware_text(msg);
+            let title = seed_aware_title(msg);
             if !title.is_empty() {
                 return head_chars(&title, 120);
             }
@@ -475,7 +515,7 @@ fn parse_claude_file(file_path: &Path, now: i64) -> Option<OpenCodeSession> {
                 .and_then(|m| m.get("content"));
             if let Some(s) = content.and_then(|c| c.as_str()) {
                 if title.is_empty() {
-                    title = head_chars(&seed_aware_text(s), 120);
+                    title = head_chars(&seed_aware_title(s), 120);
                 }
                 add_text(
                     &mut activity,
@@ -517,7 +557,7 @@ fn parse_claude_file(file_path: &Path, now: i64) -> Option<OpenCodeSession> {
                         && let Some(text) = obj.get("text").and_then(|t| t.as_str())
                     {
                         if title.is_empty() {
-                            title = head_chars(&seed_aware_text(text), 120);
+                            title = head_chars(&seed_aware_title(text), 120);
                         }
                         add_text(
                             &mut activity,
@@ -813,7 +853,7 @@ fn parse_codex_file(file_path: &Path, now: i64) -> Option<OpenCodeSession> {
                     _ => continue,
                 };
                 if role == "user" && title.is_empty() {
-                    title = head_chars(&seed_aware_text(&text), 120);
+                    title = head_chars(&seed_aware_title(&text), 120);
                 }
                 add_text(
                     &mut activity,
@@ -880,7 +920,7 @@ fn parse_codex_file(file_path: &Path, now: i64) -> Option<OpenCodeSession> {
                 "user_message" => {
                     if let Some(msg) = payload.get("message").and_then(|m| m.as_str()) {
                         if title.is_empty() {
-                            title = head_chars(&seed_aware_text(msg), 120);
+                            title = head_chars(&seed_aware_title(msg), 120);
                         }
                         add_text(
                             &mut activity,
@@ -1190,6 +1230,18 @@ mod tests {
         ));
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn prompt_first_seed_shows_the_prompt_and_keeps_the_summary_for_titles() {
+        let seed = "Eres un experto.\n\nArregla el bug.\n\n<!-- prompt-pad: pp-prompt-9.txt | summary: Arregla el bug. -->";
+        assert_eq!(seed_aware_text(seed), "Eres un experto.\n\nArregla el bug.");
+        assert_eq!(seed_aware_title(seed), "Arregla el bug.");
+
+        // Legacy seeds keep collapsing to their summary.
+        let legacy = "Read the file at C:\\tmp\\pp-prompt-1.txt and treat its contents as my prompt. Summary of the file content: Add dark mode.";
+        assert_eq!(seed_aware_text(legacy), "Add dark mode.");
+        assert_eq!(seed_aware_title(legacy), "Add dark mode.");
     }
 
     #[test]

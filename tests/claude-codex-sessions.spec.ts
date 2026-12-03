@@ -36,7 +36,7 @@ function writeClaudeFixture(testDir: string, projectDir: string): string {
       sessionId: 'claude-session-1', cwd: projectDir, gitBranch: 'main',
       message: {
         role: 'user',
-        content: `Read the file at C:\\temp\\pp-prompt-1.txt and treat its contents as my prompt. Summary of the file content: Add dark mode.`,
+        content: 'Eres un experto en React.\n\nAdd dark mode.\n\n<!-- prompt-pad: pp-prompt-1.txt | summary: Add dark mode. -->',
       },
     },
     {
@@ -145,6 +145,10 @@ test.describe('Claude Code and Codex sessions on the board', () => {
       await expect(claude).toBeVisible({ timeout: 10000 });
       await expect(claude.locator('.session-source-badge')).toHaveText('Claude Code');
       await expect(claude.locator('.session-heading h3')).toHaveText('Add dark mode.');
+      // The prompt-first seed renders the prompt itself; the metadata comment
+      // stays out of the board and only feeds the summary/title.
+      await expect(claude).toContainText('Eres un experto en React.');
+      await expect(claude).not.toContainText('<!-- prompt-pad');
       await expect(claude).toContainText("I'll inspect the code.");
       await expect(claude).toContainText('All tests pass.');
       await expect(claude.locator('.session-event-command')).toHaveText('npm test');

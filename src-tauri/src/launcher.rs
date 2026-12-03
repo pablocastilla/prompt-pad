@@ -314,6 +314,27 @@ enum PromptSeedKind {
     User,
 }
 
+/// Maximum number of prompt characters that travel inline in the launch
+/// message. Longer prompts keep the full text in the temp file and the message
+/// points at it, so Windows command lines stay well below their limit.
+const MAX_INLINE_PROMPT_CHARS: usize = 12_000;
+
+/// Builds the short metadata comment that rides at the end of the seed message.
+/// It carries the `pp-prompt-<id>.txt` marker (used to recognise Prompt Pad
+/// launched sessions) and the one-line summary used for session titles.
+fn prompt_metadata_comment(prompt_path: &Path, excerpt: &str) -> String {
+    let file_name = prompt_path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| prompt_path.to_string_lossy().into_owned());
+    let safe_summary = excerpt.replace("--", "- -").replace(['\n', '\r'], " ");
+    if safe_summary.is_empty() {
+        format!("\n\n<!-- prompt-pad: {file_name} -->")
+    } else {
+        format!("\n\n<!-- prompt-pad: {file_name} | summary: {safe_summary} -->")
+    }
+}
+
 fn build_prompt_file_message(
     state: &AppState,
     prompt_path: &Path,
@@ -322,21 +343,42 @@ fn build_prompt_file_message(
     phrase_ranges: Option<&[PhraseRange]>,
 ) -> String {
     let path_str = prompt_path.to_string_lossy();
-    let base = match kind {
-        PromptSeedKind::My => {
-            format!("Read the file at {path_str} and treat its contents as my prompt.")
-        }
-        PromptSeedKind::User => format!(
-            "Read the file at {path_str} and treat its contents as the user's prompt. Follow the file contents exactly."
-        ),
-    };
     let saved_phrases = read_saved_phrases(state);
     let excerpt = excerpt_prompt(prompt, 200, &saved_phrases, phrase_ranges);
-    if excerpt.is_empty() {
-        base
-    } else {
-        format!("{base} Summary of the file content: {excerpt}")
+
+    let trimmed = prompt.trim_end();
+    if trimmed.trim().is_empty() {
+        // Defensive fallback: nothing to inline, so point the agent at the file.
+        let base = match kind {
+            PromptSeedKind::My => {
+                format!("Read the file at {path_str} and treat its contents as my prompt.")
+            }
+            PromptSeedKind::User => format!(
+                "Read the file at {path_str} and treat its contents as the user's prompt. Follow the file contents exactly."
+            ),
+        };
+        return if excerpt.is_empty() {
+            base
+        } else {
+            format!("{base} Summary of the file content: {excerpt}")
+        };
     }
+
+    let comment = prompt_metadata_comment(prompt_path, &excerpt);
+    if trimmed.chars().count() <= MAX_INLINE_PROMPT_CHARS {
+        // The prompt itself opens the message, in its own voice and style; the
+        // marker/summary only follows it as an invisible comment.
+        return format!("{trimmed}{comment}");
+    }
+
+    let prefix: String = trimmed.chars().take(MAX_INLINE_PROMPT_CHARS).collect();
+    let owner = match kind {
+        PromptSeedKind::My => "my",
+        PromptSeedKind::User => "the user's",
+    };
+    format!(
+        "{prefix}…{comment}\n\n(The rest of {owner} prompt is in {path_str}. Read that file and continue from where this message ends.)"
+    )
 }
 
 fn session_title(state: &AppState, prompt: &str, phrase_ranges: Option<&[PhraseRange]>) -> String {
@@ -1295,7 +1337,9 @@ mod tests {
             .expect("launch-script file created");
         let script = std::fs::read_to_string(test_dir.join(script_file)).unwrap();
         assert!(script.contains("Set-Location -LiteralPath 'C:\\Users\\José\\proyectos\\solución'"));
-        assert!(script.contains("Summary of the file content: Mira a ver qué ha pasado aquí"));
+        assert!(script.contains("$ocArgs = @('--standalone', '--prompt', 'Mira a ver qué ha pasado aquí"));
+        assert!(script.contains("| summary: Mira a ver qué ha pasado aquí -->"));
+        assert!(!script.contains("Read the file at"));
 
         // Clean up the pp-launch-* temp directory created during capture
         let id = call_file
@@ -1305,6 +1349,41 @@ mod tests {
             .unwrap();
         let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("pp-launch-{id}")));
         let _ = std::fs::remove_dir_all(&test_dir);
+    }
+
+    #[test]
+    fn prompt_seed_starts_with_the_prompt_itself() {
+        let dir = std::env::temp_dir().join(format!("pp-seed-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = test_state(dir.clone());
+        let path = dir.join("pp-prompt-42.txt");
+        let prompt = "Eres un experto en Rust.\n\nArregla el bug del lanzador.";
+        let message = build_prompt_file_message(&state, &path, prompt, PromptSeedKind::My, None);
+
+        assert!(message.starts_with(prompt));
+        assert!(message.contains(
+            "<!-- prompt-pad: pp-prompt-42.txt | summary: Arregla el bug del lanzador. -->"
+        ));
+        assert!(!message.contains("Read the file at"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn long_prompt_seed_is_inlined_up_to_the_budget_and_points_at_the_rest() {
+        let dir = std::env::temp_dir().join(format!("pp-seed-long-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = test_state(dir.clone());
+        let path = dir.join("pp-prompt-7.txt");
+        let prompt = format!("{} TAIL-MARKER", "x".repeat(MAX_INLINE_PROMPT_CHARS + 100));
+        let message = build_prompt_file_message(&state, &path, &prompt, PromptSeedKind::My, None);
+
+        assert!(message.starts_with(&"x".repeat(MAX_INLINE_PROMPT_CHARS)));
+        assert!(message.contains('…'));
+        assert!(message.contains("<!-- prompt-pad: pp-prompt-7.txt | summary: x"));
+        assert!(message.contains("(The rest of my prompt is in"));
+        assert!(message.contains("Read that file and continue from where this message ends."));
+        assert!(!message.contains("TAIL-MARKER"));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

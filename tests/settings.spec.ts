@@ -5,6 +5,10 @@ import * as os from 'os';
 import { removeTestDir } from './helpers';
 import { launchTauriApp } from './tauriApp';
 
+const APP_VERSION: string = JSON.parse(
+  fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'),
+).version;
+
 function getTestDir(): string {
   const dir = path.join(os.tmpdir(), `pp-test-${crypto.randomUUID()}`);
   fs.mkdirSync(dir, { recursive: true });
@@ -202,7 +206,7 @@ test.describe('Settings panel', () => {
       await expect(versionEl).toBeVisible();
 
       const text = await versionEl.textContent();
-      expect(text).toContain('4.0.0');
+      expect(text).toContain(APP_VERSION);
 
       await app.close();
       app = null;

@@ -211,14 +211,25 @@ fn clean_user_prompt(content: Option<&Value>) -> String {
     };
 
     if text.contains(MARKER) {
-        let summary_re = SUMMARY_RE
-            .get_or_init(|| Regex::new(r#"(?s)Summary of the file content:\s*"?(.*?)"?\s*$"#).unwrap());
-        if let Some(caps) = summary_re.captures(&text)
-            && let Some(m) = caps.get(1)
-        {
-            let trimmed = m.as_str().trim();
-            if !trimmed.is_empty() {
-                text = trimmed.to_string();
+        // New prompt-first seed: strip Prompt Pad's trailing metadata comment and
+        // show the prompt itself (the old seed carried an English wrapper first).
+        static COMMENT_RE: OnceLock<Regex> = OnceLock::new();
+        let comment_re = COMMENT_RE
+            .get_or_init(|| Regex::new(r"(?is)\s*<!--\s*prompt-pad:.*?-->").unwrap());
+        let without_comment = comment_re.replace_all(&text, "");
+        if without_comment != text {
+            text = without_comment.to_string();
+        } else {
+            let summary_re = SUMMARY_RE.get_or_init(|| {
+                Regex::new(r#"(?s)Summary of the file content:\s*"?(.*?)"?\s*$"#).unwrap()
+            });
+            if let Some(caps) = summary_re.captures(&text)
+                && let Some(m) = caps.get(1)
+            {
+                let trimmed = m.as_str().trim();
+                if !trimmed.is_empty() {
+                    text = trimmed.to_string();
+                }
             }
         }
     }
@@ -1478,5 +1489,9 @@ mod tests {
         assert_eq!(clean_tool_result("Created At: a\nCompleted At: b\nCreated At: c\n\nhello\nworld"), "hello\nworld");
         let prompt = clean_user_prompt(Some(&json!("Read the file at C:\\tmp\\pp-prompt-1.txt\nSummary of the file content: \"Build Tauri\"")));
         assert_eq!(prompt, "Build Tauri");
+        let prompt = clean_user_prompt(Some(&json!(
+            "Eres un experto.\n\nArregla la tabla.\n\n<!-- prompt-pad: pp-prompt-2.txt | summary: Arregla la tabla. -->"
+        )));
+        assert_eq!(prompt, "Eres un experto.\n\nArregla la tabla.");
     }
 }

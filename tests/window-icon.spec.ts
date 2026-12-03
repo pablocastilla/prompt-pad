@@ -7,6 +7,9 @@ import { launchTauriApp } from './tauriApp';
 import { removeTestDir } from './helpers';
 
 const RESOURCES_DIR = path.join(__dirname, '..', 'resources');
+const APP_VERSION: string = JSON.parse(
+  fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'),
+).version;
 const PACKAGED_WINDOWS_EXE = path.join(
   __dirname,
   '..',
@@ -76,7 +79,8 @@ test.describe('Window icon', () => {
     expect(versionInfo.FileDescription).toBe('Prompt-Pad');
     expect(versionInfo.OriginalFilename).toBe('Prompt-Pad.exe');
     expect(versionInfo.InternalName).toBe('Prompt-Pad');
-    expect(versionInfo.FileVersion).toMatch(/^4\.0\.0(\.0)?$/);
+    const escapedVersion = APP_VERSION.replace(/\./g, '\\.');
+    expect(versionInfo.FileVersion).toMatch(new RegExp(`^${escapedVersion}(\\.0)?$`));
   });
 
   test('app window loads successfully', async () => {
@@ -94,7 +98,7 @@ test.describe('Window icon', () => {
           window as unknown as { electronAPI: { getAppVersion: () => Promise<string> } }
         ).electronAPI.getAppVersion();
       });
-      expect(version).toBe('4.0.0');
+      expect(version).toBe(APP_VERSION);
 
       await app.close();
       app = null;

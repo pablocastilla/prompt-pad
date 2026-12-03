@@ -266,6 +266,30 @@ test('antigravity user prompts drop machine metadata and show the model from the
   await expect(col.locator('.session-model')).toHaveText('gemini-4-neon-high');
 });
 
+test('antigravity prompt-first seeds show the prompt and hide the metadata comment', async ({ sandbox }) => {
+  const { page, dir } = sandbox;
+  seedAntigravityStore(dir, [{ id: 'agy-prompt-first', title: 'Prompt first', ageMinutes: 4, marked: true }]);
+  writeTranscript(dir, 'agy-prompt-first', [
+    {
+      step_index: 0, type: 'USER_INPUT', status: 'DONE',
+      content: '<USER_REQUEST>\nEres un experto en datos.\n\nLa tabla se desdobla en tres tablas.\n\n' +
+        '<!-- prompt-pad: pp-prompt-3.txt | summary: La tabla se desdobla en tres tablas. -->\n</USER_REQUEST>',
+    },
+    {
+      step_index: 1, type: 'PLANNER_RESPONSE', status: 'DONE', content: 'Entendido.', tool_calls: [],
+    },
+  ]);
+  await open(page);
+  const col = column(page, 'agy-prompt-first');
+  await expect(col).toBeVisible({ timeout: 8000 });
+
+  const first = col.locator('.session-event-role-user .session-event-text').first();
+  await expect(first).toContainText('Eres un experto en datos.');
+  await expect(first).toContainText('La tabla se desdobla en tres tablas.');
+  await expect(col).not.toContainText('prompt-pad');
+  await expect(col).not.toContainText('summary:');
+});
+
 test('antigravity tool results drop repeated envelopes and long output starts folded', async ({ sandbox }) => {
   const { page, dir } = sandbox;
   seedAntigravityStore(dir, [{ id: 'agy-output', title: 'Long output', ageMinutes: 5, marked: true }]);

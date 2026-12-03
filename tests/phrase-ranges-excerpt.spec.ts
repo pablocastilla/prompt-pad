@@ -133,9 +133,15 @@ test.describe('Session summary excludes saved phrases', () => {
       expect(scripts).toHaveLength(1);
       const payload = readSendPayload(ids[0]);
       const text = payload.parts[0].text;
-      expect(text).toContain(`Summary of the file content: ${TASK_TEXT}`);
-      expect(text).not.toContain('Eres un experto en QA automatizado');
-      expect(text).not.toContain('Reglas del proyecto');
+      // The full prompt (phrase included) opens the message in its own voice...
+      expect(text.startsWith(PHRASE_TEXT)).toBe(true);
+      expect(text).toContain(TASK_TEXT);
+      expect(text).not.toMatch(/^Read the file at/);
+      // ...while the trailing summary describes the task, never the phrase.
+      const summary = text.match(/\| summary: (.*?) -->/)?.[1] ?? '';
+      expect(summary).toContain(TASK_TEXT);
+      expect(summary).not.toContain('Eres un experto en QA automatizado');
+      expect(summary).not.toContain('Reglas del proyecto');
       // The API-created session name (pp-create payload) also skips phrase content
       const create = readCreatePayload(ids[0]);
       expect(create.title).toContain(TASK_TEXT);

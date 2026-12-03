@@ -341,7 +341,8 @@ test.describe('OpenCode launch script and default model contract', () => {
       const createJson = JSON.parse(fs.readFileSync(path.join(os.tmpdir(), `pp-launch-${id}`, `pp-create-${id}.json`), 'utf8'));
       expect(createJson.title).toContain('Ship v2 feature');
       const sendJson = JSON.parse(fs.readFileSync(path.join(os.tmpdir(), `pp-launch-${id}`, `pp-send-${id}.json`), 'utf8'));
-      expect(sendJson.parts[0].text).toContain('Summary of the file content: Ship v2 feature');
+      expect(sendJson.parts[0].text.startsWith('Ship v2 feature')).toBe(true);
+      expect(sendJson.parts[0].text).toContain('| summary: Ship v2 feature');
       expect(sendJson.model).toEqual({ providerID: 'opencode', modelID: 'glm-5.3-flash' });
     } finally {
       if (app) await app.close();
