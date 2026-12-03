@@ -102,6 +102,7 @@ export interface Settings {
   language: 'auto' | 'es' | 'en';
   useOneDrive?: boolean;
   sessionSoundEnabled?: boolean;
+  sessionNotificationEnabled?: boolean;
   pinnedModels?: Partial<Record<LaunchTool, string[]>>;
   showGoModelsOnly?: Partial<Record<LaunchTool, boolean>>;
   showZenModelsOnly?: Partial<Record<LaunchTool, boolean>>;
@@ -473,6 +474,13 @@ export interface ElectronAPI {
   getPricingData: () => Promise<Record<string, { input: number; output: number; cache_read?: number; cache_write?: number }> | null>;
   getGitStatus: (folder: string) => Promise<GitFile[]>;
   getGitDiff: (folder: string, filePath: string, status?: string) => Promise<string>;
+  notifyDesktop: (payload: {
+    title: string;
+    body: string;
+    sessionId?: string;
+    source?: string;
+    status?: string;
+  }) => Promise<boolean>;
 }
 
 // ── Launch History ──
@@ -493,8 +501,18 @@ export interface SessionData {
   activeTabId: string;
 }
 
+export interface DesktopNotificationRecord {
+  title: string;
+  body: string;
+  sessionId?: string;
+  source?: string;
+  status?: string;
+}
+
 export interface PromptPadTestBridge {
   setTestClockMs: (ms: number | null) => Promise<void>;
+  getDesktopNotifications?: () => Promise<DesktopNotificationRecord[]>;
+  clearDesktopNotifications?: () => Promise<void>;
 }
 
 declare global {

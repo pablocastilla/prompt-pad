@@ -7,6 +7,7 @@ pub mod launcher;
 pub mod launcher_scripts;
 pub mod markdown;
 pub mod models;
+pub mod notifications;
 pub mod opencode_api;
 pub mod opencode_sessions;
 pub mod prompt_excerpt;
@@ -87,6 +88,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .manage(app_state)
         .invoke_handler(tauri::generate_handler![
             storage::settings_load,
@@ -146,6 +148,9 @@ pub fn run() {
             cli_sessions::codex_sessions_restore,
             remote_server::remote_sessions_start,
             remote_server::remote_sessions_qr,
+            notifications::desktop_notify,
+            notifications::test_get_desktop_notifications,
+            notifications::test_clear_desktop_notifications,
             window_show,
         ])
         .setup(move |app| {

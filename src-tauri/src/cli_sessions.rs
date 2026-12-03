@@ -1006,7 +1006,24 @@ fn parse_codex_file(file_path: &Path, now: i64) -> Option<OpenCodeSession> {
         .get("forked_from_id")
         .and_then(|v| v.as_str())
         .filter(|s| !s.is_empty())
-        .map(str::to_string);
+        .map(str::to_string)
+        .or_else(|| {
+            meta.get("source")
+                .and_then(|src| src.pointer("/subagent/thread_spawn/parent_thread_id"))
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        })
+        .or_else(|| {
+            let is_subagent = meta.get("source").is_some_and(|src| {
+                src.as_str()
+                    .is_some_and(|s| s.eq_ignore_ascii_case("subagent"))
+                    || src
+                        .as_object()
+                        .is_some_and(|obj| obj.contains_key("subagent"))
+            });
+            is_subagent.then(|| "subagent".to_string())
+        });
     let agent = meta
         .get("agent_nickname")
         .and_then(|v| v.as_str())
@@ -1388,5 +1405,52 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&empty);
+    }
+
+    #[test]
+    fn test_codex_subagent_source_sets_parent_id() {
+        let dir = temp_dir("codex-subagent");
+        let day = dir.join("codex-sessions").join("2026").join("12").join("03");
+        fs::create_dir_all(&day).unwrap();
+        let file = day.join("rollout-2026-codex-sub.jsonl");
+        let now = chrono::Utc::now().timestamp_millis();
+        let iso = |offset: i64| {
+            chrono::DateTime::from_timestamp_millis(now + offset)
+                .unwrap()
+                .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+        };
+
+        let lines = vec![
+            json!({
+                "timestamp": iso(-20_000), "type": "session_meta",
+                "payload": {
+                    "id": "codex-sub-1",
+                    "timestamp": iso(-20_000),
+                    "cwd": "C:\\work",
+                    "source": { "subagent": { "thread_spawn": { "parent_thread_id": "codex-main-1" } } }
+                }
+            }),
+            json!({
+                "timestamp": iso(-15_000), "type": "response_item",
+                "payload": { "type": "message", "role": "user", "content": [{ "type": "input_text", "text": "Inspect diff" }] }
+            }),
+            json!({
+                "timestamp": iso(-10_000), "type": "response_item",
+                "payload": { "type": "message", "role": "assistant", "content": [{ "type": "output_text", "text": "Looks good." }] }
+            }),
+            json!({ "timestamp": iso(-5_000), "type": "event_msg", "payload": { "type": "task_complete" } }),
+        ];
+        fs::write(
+            &file,
+            lines.iter().map(|l| l.to_string()).collect::<Vec<_>>().join("\n") + "\n",
+        ).unwrap();
+
+        let hidden = dir.join("codex-hidden.json");
+        let root = find_codex_sessions_dir(Some(&dir)).unwrap();
+        let snap = read_codex_sessions(Some(&root), &hidden, now);
+        assert_eq!(snap.sessions.len(), 1);
+        assert_eq!(snap.sessions[0].parent_id.as_deref(), Some("codex-main-1"));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

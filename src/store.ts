@@ -1,7 +1,17 @@
 import { create } from 'zustand';
 import { getInitialTheme } from './theme';
 import { isDashboardTab } from './types';
-import type { Tab, Phrase, LaunchConfig, Settings, AttachedFile, LaunchHistoryEntry, PhraseRange } from './types';
+import type { Tab, Phrase, LaunchConfig, Settings, AttachedFile, LaunchHistoryEntry, PhraseRange, OpenCodeSession } from './types';
+
+export interface SessionToastNotification {
+  id: string;
+  sessionId: string;
+  source: NonNullable<OpenCodeSession['source']> | 'opencode';
+  status: 'completed' | 'error';
+  title: string;
+  directory: string;
+  createdAt: number;
+}
 
 type ActivePanel = 'launches' | 'phrases' | 'settings' | 'history' | 'statistics' | null;
 
@@ -56,6 +66,11 @@ interface AppState {
   toasts: { id: string; message: string }[];
   addToast: (message: string) => void;
   removeToast: (id: string) => void;
+  sessionNotifications: SessionToastNotification[];
+  addSessionNotification: (n: Omit<SessionToastNotification, 'id' | 'createdAt'>) => void;
+  removeSessionNotification: (id: string) => void;
+  focusedSessionId: string | null;
+  setFocusedSessionId: (id: string | null) => void;
   insertionSignal: { tabId: string; text: string; source: 'catalog' | 'shortcut' } | null;
   requestInsertion: (tabId: string, text: string, source?: 'catalog' | 'shortcut') => void;
   clearInsertion: () => void;
@@ -193,7 +208,7 @@ export const useStore = create<AppState>((set, get) => ({
   deleteLaunchHistoryByLaunchId: (launchId) => set(s => ({
     launchHistory: s.launchHistory.filter(e => e.launchId !== launchId),
   })),
-  settings: { theme: getInitialTheme(), language: 'auto', useOneDrive: true, sessionSoundEnabled: true, phraseShortcutModifier: 'ctrl', launchShortcutModifier: 'ctrl+shift', openVsCodeShortcutModifier: 'ctrl+alt+shift' },
+  settings: { theme: getInitialTheme(), language: 'auto', useOneDrive: true, sessionSoundEnabled: true, sessionNotificationEnabled: true, phraseShortcutModifier: 'ctrl', launchShortcutModifier: 'ctrl+shift', openVsCodeShortcutModifier: 'ctrl+alt+shift' },
   setSettings: (settings) => set({ settings }),
   activePanel: null,
   setActivePanel: (panel) => set({ activePanel: panel }),
@@ -205,6 +220,23 @@ export const useStore = create<AppState>((set, get) => ({
     setTimeout(() => get().removeToast(id), 3000);
   },
   removeToast: (id) => set(s => ({ toasts: s.toasts.filter(t => t.id !== id) })),
+  sessionNotifications: [],
+  addSessionNotification: (n) => {
+    const id = uid();
+    const item: SessionToastNotification = { ...n, id, createdAt: Date.now() };
+    set(s => ({
+      sessionNotifications: [
+        ...s.sessionNotifications.filter(existing => !(existing.sessionId === n.sessionId && existing.source === n.source)),
+        item,
+      ].slice(-4),
+    }));
+    setTimeout(() => get().removeSessionNotification(id), 8000);
+  },
+  removeSessionNotification: (id) => set(s => ({
+    sessionNotifications: s.sessionNotifications.filter(t => t.id !== id),
+  })),
+  focusedSessionId: null,
+  setFocusedSessionId: (focusedSessionId) => set({ focusedSessionId }),
   insertionSignal: null,
   requestInsertion: (tabId, text, source = 'shortcut') => {
     if (!isDashboardTab(get().tabs.find(t => t.id === tabId))) set({ insertionSignal: { tabId, text, source } });

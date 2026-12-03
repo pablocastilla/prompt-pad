@@ -105,6 +105,7 @@ export function createTauriElectronAPI(): ElectronAPI {
     getPricingData: () => invokeTauri('pricing_get'),
     getGitStatus: (folder) => invokeTauri('git_status', { folder }),
     getGitDiff: (folder, filePath, status) => invokeTauri('git_diff', { folder, filePath, status }),
+    notifyDesktop: (payload) => invokeTauri('desktop_notify', payload),
   };
 }
 
@@ -117,6 +118,8 @@ function initTauriBridge(): void {
 
   const testBridge: PromptPadTestBridge = {
     setTestClockMs: (ms: number | null) => invokeTauri('test_set_clock_ms', { ms }),
+    getDesktopNotifications: () => invokeTauri('test_get_desktop_notifications'),
+    clearDesktopNotifications: () => invokeTauri('test_clear_desktop_notifications'),
   };
   if (!window.__PROMPT_PAD_TEST__) {
     window.__PROMPT_PAD_TEST__ = testBridge;

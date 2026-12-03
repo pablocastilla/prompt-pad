@@ -350,6 +350,7 @@ mod tests {
             app_dir,
             use_one_drive: AtomicBool::new(true),
             model_caches: Mutex::new(ModelCaches::default()),
+            test_notifications: Mutex::new(Vec::new()),
         }
     }
 

@@ -215,6 +215,8 @@ export function SessionsPanel() {
   const settings = useStore(s => s.settings); // Re-render translations when language changes.
   const setSettings = useStore(s => s.setSettings);
   const addToast = useStore(s => s.addToast);
+  const focusedSessionId = useStore(s => s.focusedSessionId);
+  const setFocusedSessionId = useStore(s => s.setFocusedSessionId);
   const [opencode, setOpencode] = useState<OpenCodeSessionsSnapshot | null>(null);
   const [antigravity, setAntigravity] = useState<OpenCodeSessionsSnapshot | null>(null);
   const [claude, setClaude] = useState<OpenCodeSessionsSnapshot | null>(null);
@@ -267,7 +269,7 @@ export function SessionsPanel() {
               seen.add(key);
               const previous = statusMemory.current.get(key);
               statusMemory.current.set(key, session.status);
-              if (!previous) continue;
+              if (!previous || (session.parentId && session.parentId.trim())) continue;
               if (session.status === 'completed' && previous !== 'completed') messages.push(t('gaudySessionDone'));
               else if (session.status === 'error' && previous !== 'error') messages.push(t('gaudySessionBoom'));
             }
@@ -354,6 +356,11 @@ export function SessionsPanel() {
     setSettings(next);
     try { await window.electronAPI.saveSettings(next); } catch { /* keep the UI responsive on save failure */ }
   };
+  const toggleNotification = async () => {
+    const next = { ...settings, sessionNotificationEnabled: settings.sessionNotificationEnabled === false };
+    setSettings(next);
+    try { await window.electronAPI.saveSettings(next); } catch { /* keep the UI responsive on save failure */ }
+  };
   const showRemoteQr = async () => {
     setRemoteBusy(true);
     try {
@@ -418,6 +425,12 @@ export function SessionsPanel() {
     target.classList.add('session-column-focus');
     window.setTimeout(() => target.classList.remove('session-column-focus'), 1600);
   };
+  useEffect(() => {
+    if (!focusedSessionId) return;
+    if (!knownSessions.has(focusedSessionId)) return;
+    focusSession(focusedSessionId);
+    setFocusedSessionId(null);
+  }, [focusedSessionId, sessions.length]);
   return <section className="sessions-panel" aria-label={t('sessionsTitle')}>
     <div className="sessions-toolbar">
       <div><h2>▥ {t('sessionsTitle')}</h2><p>{t('sessionsSubtitle')}</p></div>
@@ -430,6 +443,10 @@ export function SessionsPanel() {
       <label className="sessions-sound" title={t('sessionsSoundHint')}>
         <input type="checkbox" checked={settings.sessionSoundEnabled !== false} onChange={() => void toggleSound()} />
         <span>{t('sessionsSound')}</span>
+      </label>
+      <label className="sessions-notify" title={t('sessionsNotifyHint')}>
+        <input type="checkbox" checked={settings.sessionNotificationEnabled !== false} onChange={() => void toggleNotification()} />
+        <span>{t('sessionsNotify')}</span>
       </label>
       {!!hiddenCount && <button className="btn" disabled={closing !== null} onClick={() => void changeVisibility()}>
         {t('sessionsRestore')} ({hiddenCount})

@@ -999,6 +999,124 @@ html, body, #root {
 @keyframes toast-in { from { transform: translateX(120%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
 @keyframes toast-scan { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 
+/* ── SESSION COMPLETION NOTIFICATIONS ────────────── */
+
+.session-toast-container {
+  position: fixed;
+  bottom: 20px;
+  right: 16px;
+  z-index: 9998;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 360px;
+  pointer-events: none;
+}
+.session-toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--bg2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+  pointer-events: auto;
+  cursor: pointer;
+  animation: toast-in .28s cubic-bezier(.22,1,.36,1) forwards;
+  transition: transform .15s ease, border-color .15s ease, background .15s ease;
+}
+.session-toast:hover {
+  transform: translateY(-1px);
+  border-color: var(--accent);
+  background: var(--bg3);
+}
+.session-toast-completed {
+  border-left-color: #22c55e;
+}
+.session-toast-error {
+  border-left-color: var(--danger);
+}
+.session-toast-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  flex-shrink: 0;
+  margin-top: 1px;
+  background: rgba(34, 197, 94, .16);
+  color: #22c55e;
+}
+.session-toast-error .session-toast-icon {
+  background: rgba(239, 68, 68, .16);
+  color: var(--danger);
+}
+.session-toast-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.session-toast-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text2);
+}
+.session-toast-source {
+  font-weight: 700;
+  color: var(--accent);
+}
+.session-toast-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+.session-toast-folder {
+  font-size: 11px;
+  color: var(--text3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.session-toast-close {
+  flex-shrink: 0;
+  border: none;
+  background: transparent;
+  color: var(--text2);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 4px;
+  border-radius: 4px;
+}
+.session-toast-close:hover {
+  color: var(--text);
+  background: var(--btn-h);
+}
+[data-theme="gaudy"] .session-toast {
+  background: linear-gradient(135deg, #2c0835, #45104d);
+  border-color: rgba(255, 226, 138, .65);
+  color: #fff8d8;
+}
+[data-theme="cyberpunk"] .session-toast {
+  box-shadow: 0 0 18px rgba(0, 240, 255, .14), var(--shadow-lg);
+}
+
 /* ── GAUDY SPECIAL EFFECTS ───────────────────────── */
 
 [data-theme="gaudy"] .app {

@@ -47,6 +47,12 @@ export function SettingsPanel() {
     await window.electronAPI.saveSettings(next);
   };
 
+  const toggleSessionNotification = async () => {
+    const next = { ...settings, sessionNotificationEnabled: settings.sessionNotificationEnabled === false };
+    setSettings(next);
+    await window.electronAPI.saveSettings(next);
+  };
+
   const updateRemoteSessionsExternalUrl = async (value: string) => {
     const next = { ...settings, remoteSessionsExternalUrl: value };
     setSettings(next);
@@ -138,6 +144,18 @@ export function SettingsPanel() {
             onChange={toggleSessionSound}
           />
           <span>{t('sessionSound')}</span>
+        </label>
+      </div>
+
+      <div className="settings-section">
+        <h4>{t('screenNotifications')}</h4>
+        <label className="settings-toggle">
+          <input
+            type="checkbox"
+            checked={settings.sessionNotificationEnabled !== false}
+            onChange={toggleSessionNotification}
+          />
+          <span>{t('sessionNotification')}</span>
         </label>
       </div>
 

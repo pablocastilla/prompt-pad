@@ -1807,6 +1807,7 @@ mod tests {
             prompts_dir: dir.join("prompts"),
             use_one_drive: AtomicBool::new(false),
             model_caches: Mutex::new(ModelCaches::default()),
+            test_notifications: Mutex::new(Vec::new()),
         }
     }
 

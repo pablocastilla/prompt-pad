@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 
-use crate::types::ModelOption;
+use crate::types::{DesktopNotificationRecord, ModelOption};
 
 /// Optional OpenCode HTTP server override used in Playwright test mode.
 #[derive(Debug, Clone)]
@@ -27,6 +27,7 @@ pub struct AppState {
     pub prompts_dir: PathBuf,
     pub use_one_drive: AtomicBool,
     pub model_caches: Mutex<ModelCaches>,
+    pub test_notifications: Mutex<Vec<DesktopNotificationRecord>>,
 }
 
 impl AppState {
@@ -69,6 +70,7 @@ impl AppState {
             prompts_dir,
             use_one_drive: AtomicBool::new(true),
             model_caches: Mutex::new(ModelCaches::default()),
+            test_notifications: Mutex::new(Vec::new()),
         }
     }
 }

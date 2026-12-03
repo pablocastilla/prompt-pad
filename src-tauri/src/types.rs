@@ -80,6 +80,8 @@ pub struct Settings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session_sound_enabled: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_notification_enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub pinned_models: Option<HashMap<String, Vec<String>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub show_go_models_only: Option<HashMap<String, bool>>,
@@ -105,6 +107,7 @@ impl Default for Settings {
             language: "auto".to_string(),
             use_one_drive: Some(true),
             session_sound_enabled: None,
+            session_notification_enabled: None,
             pinned_models: None,
             show_go_models_only: None,
             show_zen_models_only: None,
@@ -343,4 +346,17 @@ pub struct SendMessageResult {
     pub created: bool,
     #[serde(flatten)]
     pub extra: HashMap<String, Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct DesktopNotificationRecord {
+    pub title: String,
+    pub body: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
 }

@@ -6,6 +6,7 @@ import { ActivityBar } from './components/ActivityBar';
 import { SidePanel } from './components/SidePanel';
 import { Editor } from './components/Editor';
 import { GaudyToast } from './components/GaudyToast';
+import { SessionToast } from './components/SessionToast';
 import { ModelPicker } from './components/ModelPicker';
 import { LaunchSplash } from './components/LaunchSplash';
 import { StatsPanel } from './components/StatsPanel';
@@ -45,14 +46,15 @@ export default function App() {
   const activeTabId = useStore(s => s.activeTabId);
   const activePanel = useStore(s => s.activePanel);
   const toasts      = useStore(s => s.toasts);
+  const sessionNotifications = useStore(s => s.sessionNotifications);
   const requestInsertion  = useStore(s => s.requestInsertion);
   const addToast          = useStore(s => s.addToast);
   const restoreSession    = useStore(s => s.restoreSession);
   const setPendingLaunch  = useStore(s => s.setPendingLaunch);
   const activeTab = tabs.find(tab => tab.id === activeTabId);
 
-  // ── Chime when an OpenCode session finishes or needs you (any tab, background) ──
-  useSessionSound(settings.sessionSoundEnabled !== false);
+  // ── Chime and on-screen notification when a session finishes or needs you (any tab, background) ──
+  useSessionSound(settings.sessionSoundEnabled !== false, settings.sessionNotificationEnabled !== false);
 
   // ── Initial load: settings, phrases, launches, session ──────────────
   useEffect(() => {
@@ -75,6 +77,7 @@ export default function App() {
             theme: 'dark' as const,
             language: 'auto' as const,
             sessionSoundEnabled: true,
+            sessionNotificationEnabled: true,
             pinnedModels: { copilot: [], opencode: [] },
             phraseShortcutModifier: 'ctrl' as const,
             launchShortcutModifier: 'ctrl+shift' as const,
@@ -302,6 +305,7 @@ export default function App() {
         <GitDiffPanel />
       </div>
       {toasts.length > 0 && <GaudyToast />}
+      {sessionNotifications.length > 0 && <SessionToast />}
 
       <ModelPicker />
       <LaunchSplash />

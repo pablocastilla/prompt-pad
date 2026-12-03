@@ -1,4 +1,6 @@
 import { useEffect, useRef } from 'react';
+import { t } from './i18n';
+import { useStore } from './store';
 import type { OpenCodeSession, OpenCodeSessionStatus } from './types';
 
 const POLL_MS = 3000;
@@ -15,6 +17,7 @@ type SessionSignalMap = Map<string, SessionSignals>;
 
 export interface SessionNotifications {
   finished: OpenCodeSession[];
+  finishedMain: OpenCodeSession[];
   questions: OpenCodeSession[];
 }
 
@@ -24,8 +27,24 @@ function isTerminal(status: OpenCodeSessionStatus): boolean {
   return status === 'completed' || status === 'error';
 }
 
+export function isMainSession(session: Pick<OpenCodeSession, 'parentId'>): boolean {
+  return !session.parentId || session.parentId.trim() === '';
+}
+
 function sessionKey(session: OpenCodeSession): string {
   return `${session.source || 'opencode'}:${session.id}`;
+}
+
+function sourceDisplayName(source?: OpenCodeSession['source']): string {
+  if (source === 'antigravity') return t('sessionsAntigravityBadge');
+  if (source === 'claude-code') return t('sessionsClaudeBadge');
+  if (source === 'codex') return t('sessionsCodexBadge');
+  return 'OpenCode';
+}
+
+function folderBasename(directory: string): string {
+  const parts = directory.split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 1] || '';
 }
 
 /** Tool ids of OpenCode `question` calls that are still waiting for an answer. */
@@ -63,7 +82,7 @@ export function detectSessionNotifications(
     const key = sessionKey(session);
     seen.add(key);
     const previous = known.get(key);
-    if (isTerminal(session.status) && previous && previous.turnId === session.turnId && !isTerminal(previous.status)) {
+    if (isTerminal(session.status) && previous && !isTerminal(previous.status)) {
       finished.push(session);
     }
     const open = openQuestionIds(session);
@@ -85,7 +104,7 @@ export function detectSessionNotifications(
   for (const id of [...known.keys()]) {
     if (!seen.has(id)) known.delete(id);
   }
-  return { finished, questions };
+  return { finished, finishedMain: finished.filter(isMainSession), questions };
 }
 
 let audioContext: AudioContext | null = null;
@@ -136,14 +155,16 @@ export function playQuestionSound(): void {
 }
 
 /**
- * Poll the local OpenCode sessions in the background and play a soft chime
- * whenever a turn finishes or the agent asks a question, even when the sessions
- * board is not open.
+ * Poll the local sessions in the background and play a soft chime whenever a turn
+ * finishes or the agent asks a question, plus show an on-screen notification when
+ * a main (non-subagent) chat finishes — even when the sessions board is not open.
  */
-export function useSessionSound(enabled: boolean): void {
+export function useSessionSound(soundEnabled: boolean, notificationEnabled = true): void {
   const known = useRef<SessionSignalMap>(new Map());
-  const enabledRef = useRef(enabled);
-  enabledRef.current = enabled;
+  const soundEnabledRef = useRef(soundEnabled);
+  soundEnabledRef.current = soundEnabled;
+  const notificationEnabledRef = useRef(notificationEnabled);
+  notificationEnabledRef.current = notificationEnabled;
 
   useEffect(() => {
     let disposed = false;
@@ -163,10 +184,34 @@ export function useSessionSound(enabled: boolean): void {
           ...(claude.status === 'fulfilled' ? claude.value.sessions : []),
           ...(codex.status === 'fulfilled' ? codex.value.sessions : []),
         ];
-        const { finished, questions } = detectSessionNotifications(known.current, sessions);
-        if (enabledRef.current) {
+        const { finished, finishedMain, questions } = detectSessionNotifications(known.current, sessions);
+        if (soundEnabledRef.current) {
           if (questions.length > 0) playQuestionSound();
           if (finished.length > 0) playSessionSound();
+        }
+        if (notificationEnabledRef.current && finishedMain.length > 0) {
+          const addSessionNotification = useStore.getState().addSessionNotification;
+          for (const session of finishedMain) {
+            const source = session.source || 'opencode';
+            const status = session.status === 'error' ? 'error' : 'completed';
+            const sourceLabel = sourceDisplayName(source);
+            const statusLabel = status === 'error' ? t('sessionNotifyError') : t('sessionNotifyDone');
+            const title = session.title?.trim() || folderBasename(session.directory) || session.id;
+            addSessionNotification({
+              sessionId: session.id,
+              source,
+              status,
+              title,
+              directory: session.directory || '',
+            });
+            void window.electronAPI.notifyDesktop?.({
+              title: `${sourceLabel} · ${statusLabel}`,
+              body: title,
+              sessionId: session.id,
+              source,
+              status,
+            }).catch(() => {});
+          }
         }
       } catch {
         // The sessions board surfaces database errors; notifications stay silent.
