@@ -1,9 +1,9 @@
-import { test, expect, _electron as electron } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
-
-const MAIN_JS = path.join(__dirname, '..', 'dist-electron', 'main.js');
+import { removeTestDir } from './helpers';
+import { launchTauriApp } from './tauriApp';
 
 function getTestDir(): string {
   const dir = path.join(os.tmpdir(), `pp-test-${crypto.randomUUID()}`);
@@ -24,12 +24,12 @@ function saveSettings(testDir: string, overrides: Record<string, unknown> = {}) 
 test.describe('Help overlay', () => {
   test('help button is rendered below the statistics button with the ? glyph', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveSettings(testDir);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(400);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       const buttons = page.locator('.activity-bar .activity-btn');
       // launches, phrases, history, sessions, stats, help, settings
@@ -63,20 +63,22 @@ test.describe('Help overlay', () => {
       expect(settingsBox!.y).toBeGreaterThan(spacerBox!.y);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('clicking the help button opens an eye-catching banner with arrows to each feature', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveSettings(testDir);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       // Give settings/language a moment to settle before opening the overlay.
-      await page.waitForTimeout(600);
+      await page.waitForTimeout(400);
 
       await expect(page.locator('.help-overlay')).toHaveCount(0);
 
@@ -113,19 +115,21 @@ test.describe('Help overlay', () => {
       await expect(page.locator('.activity-btn[data-tour-id="help"]')).toHaveClass(/active/);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('help overlay closes on Escape', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveSettings(testDir);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(400);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       const helpBtn = page.locator('.activity-btn[data-tour-id="help"]');
       const overlay = page.locator('.help-overlay');
@@ -137,19 +141,21 @@ test.describe('Help overlay', () => {
       await expect(helpBtn).not.toHaveClass(/active/);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('help overlay closes via the Got it button', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveSettings(testDir);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(400);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       const helpBtn = page.locator('.activity-btn[data-tour-id="help"]');
       const overlay = page.locator('.help-overlay');
@@ -160,19 +166,21 @@ test.describe('Help overlay', () => {
       await expect(overlay).toHaveCount(0);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('help overlay closes via the X icon in the header', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveSettings(testDir);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(400);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       const helpBtn = page.locator('.activity-btn[data-tour-id="help"]');
       const overlay = page.locator('.help-overlay');
@@ -183,19 +191,21 @@ test.describe('Help overlay', () => {
       await expect(overlay).toHaveCount(0);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('help overlay closes when clicking the backdrop', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveSettings(testDir);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(400);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       const helpBtn = page.locator('.activity-btn[data-tour-id="help"]');
       const overlay = page.locator('.help-overlay');
@@ -207,19 +217,21 @@ test.describe('Help overlay', () => {
       await expect(overlay).toHaveCount(0);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('help overlay toggles closed when the help button is clicked again', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveSettings(testDir);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(400);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       const helpBtn = page.locator('.activity-btn[data-tour-id="help"]');
       const overlay = page.locator('.help-overlay');
@@ -230,19 +242,21 @@ test.describe('Help overlay', () => {
       await expect(overlay).toHaveCount(0);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('clicking inside the help card does not close the overlay', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveSettings(testDir);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(400);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       await page.locator('.activity-btn[data-tour-id="help"]').click();
       await expect(page.locator('.help-overlay')).toBeVisible();
@@ -258,20 +272,21 @@ test.describe('Help overlay', () => {
       await expect(page.locator('.help-overlay')).toBeVisible();
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('help overlay positions to the right of the activity bar and points its arrows back toward it', async () => {
     const testDir = getTestDir();
-    let app: Awaited<ReturnType<typeof electron.launch>> | undefined;
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveSettings(testDir);
-      app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(400);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       await page.locator('.activity-btn[data-tour-id="help"]').click();
       const card = page.locator('.help-card');
@@ -294,20 +309,22 @@ test.describe('Help overlay', () => {
         expect(txt?.trim().length ?? 0).toBeGreaterThan(0);
       }
 
+      await app.close();
+      app = null;
     } finally {
-      await app?.close();
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('help overlay localises to Spanish when the language is es', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveSettings(testDir, { language: 'es' });
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(400);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       const helpBtn = page.locator('.activity-btn[data-tour-id="help"]');
       await expect(helpBtn).toHaveAttribute('title', /Ayuda/i);
@@ -327,22 +344,24 @@ test.describe('Help overlay', () => {
       await expect(card.locator('.help-item[data-help-for="settings"] .help-item-title')).toContainText(/Ajustes/i);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('help overlay does not touch OneDrive: settings file is unchanged after open/close', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveSettings(testDir);
       const settingsPath = path.join(testDir, 'settings.json');
       const before = fs.readFileSync(settingsPath, 'utf-8');
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(400);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       await page.locator('.activity-btn[data-tour-id="help"]').click();
       await expect(page.locator('.help-overlay')).toBeVisible();
@@ -350,13 +369,15 @@ test.describe('Help overlay', () => {
       await expect(page.locator('.help-overlay')).toHaveCount(0);
 
       await app.close();
+      app = null;
 
       // No OneDrive marker, no help-state file written; settings.json content untouched.
       const after = fs.readFileSync(settingsPath, 'utf-8');
       expect(JSON.parse(after)).toEqual(JSON.parse(before));
       expect(fs.existsSync(path.join(testDir, 'help.json'))).toBe(false);
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 });

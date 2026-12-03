@@ -1,9 +1,9 @@
-import { test, expect, _electron as electron } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
-
-const MAIN_JS = path.join(__dirname, '..', 'dist-electron', 'main.js');
+import { removeTestDir } from './helpers';
+import { launchTauriApp } from './tauriApp';
 
 const PHRASE_TEXT = 'Eres un experto en QA automatizado y Electron.\nReglas del proyecto: usa siempre Playwright para las pruebas.';
 const TASK_TEXT = 'Arregla el bug del contador de sesiones del panel lateral';
@@ -29,48 +29,37 @@ function saveTestSettings(testDir: string, overrides: Record<string, unknown> = 
   fs.writeFileSync(path.join(testDir, 'settings.json'), JSON.stringify(settings, null, 2));
 }
 
+function readLaunchIds(testDir: string): string[] {
+  return fs
+    .readdirSync(testDir)
+    .filter(f => f.startsWith('launch-call-') && f.endsWith('.json'))
+    .map(f => f.replace(/^launch-call-/, '').replace(/\.json$/, ''));
+}
+
 function readLaunchCalls(testDir: string): Array<Record<string, unknown>> {
-  const files = fs.readdirSync(testDir).filter(f => f.startsWith('launch-call-') && f.endsWith('.json'));
-  return files.map(f => JSON.parse(fs.readFileSync(path.join(testDir, f), 'utf-8')));
+  return readLaunchIds(testDir).map(id =>
+    JSON.parse(fs.readFileSync(path.join(testDir, `launch-call-${id}.json`), 'utf-8')),
+  );
 }
 
 function readLaunchScripts(testDir: string): string[] {
-  const files = fs.readdirSync(testDir).filter(f => f.startsWith('launch-script-') && f.endsWith('.ps1'));
-  return files.map(f => fs.readFileSync(path.join(testDir, f), 'utf-8'));
+  return fs
+    .readdirSync(testDir)
+    .filter(f => f.startsWith('launch-script-') && f.endsWith('.ps1'))
+    .map(f => fs.readFileSync(path.join(testDir, f), 'utf-8'));
 }
 
 // The seed message travels in the payload file the script posts to the shared
 // OpenCode server (pp-send-<id>.json inside the launch temp dir).
-function readLatestSendPayload(): { parts: { text: string }[]; model?: { providerID: string; modelID: string } } {
-  const dirs = fs.readdirSync(os.tmpdir()).filter(f => f.startsWith('pp-launch-')).map(f => path.join(os.tmpdir(), f));
-  const payloads = dirs
-    .map(d => fs.readdirSync(d).filter(f => f.startsWith('pp-send-') && f.endsWith('.json')).map(f => path.join(d, f)))
-    .flat();
-  const latest = payloads.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
-  return JSON.parse(fs.readFileSync(latest, 'utf-8'));
+function readSendPayload(id: string): { parts: { text: string }[]; model?: { providerID: string; modelID: string } } {
+  const filePath = path.join(os.tmpdir(), `pp-launch-${id}`, `pp-send-${id}.json`);
+  return JSON.parse(fs.readFileSync(filePath, 'utf-8'));
 }
 
 // The API-created session name travels in pp-create-<id>.json.
-function readLatestCreatePayload(): { title: string } {
-  const dirs = fs.readdirSync(os.tmpdir()).filter(f => f.startsWith('pp-launch-')).map(f => path.join(os.tmpdir(), f));
-  const payloads = dirs
-    .map(d => fs.readdirSync(d).filter(f => f.startsWith('pp-create-') && f.endsWith('.json')).map(f => path.join(d, f)))
-    .flat();
-  const latest = payloads.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
-  return JSON.parse(fs.readFileSync(latest, 'utf-8'));
-}
-
-// Electron can keep file handles briefly after app.close(); retry so a slow
-// handle release never fails the test.
-async function cleanupTestDir(testDir: string) {
-  for (let attempt = 0; attempt < 10; attempt++) {
-    try {
-      fs.rmSync(testDir, { recursive: true, force: true });
-      return;
-    } catch {
-      await new Promise(r => setTimeout(r, 300));
-    }
-  }
+function readCreatePayload(id: string): { title: string } {
+  const filePath = path.join(os.tmpdir(), `pp-launch-${id}`, `pp-create-${id}.json`);
+  return JSON.parse(fs.readFileSync(filePath, 'utf-8'));
 }
 
 // Prepare a test dir with one saved phrase (Ctrl+1), one launch config and a
@@ -87,10 +76,9 @@ async function launchAppWithPhrase(testDir: string) {
     { id: 'opencode/glm-5.3-flash', label: 'GLM 5.3 Flash' },
   ]));
 
-  const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-  const page = await app.firstWindow();
-  await page.waitForLoadState('domcontentloaded');
-  await page.waitForTimeout(500);
+  const app = await launchTauriApp(testDir);
+  const { page } = app;
+  await page.waitForTimeout(300);
 
   // Start from an empty editor and insert the saved phrase at the caret (Ctrl+1)
   const editor = page.locator('.editor-textarea');
@@ -118,9 +106,17 @@ async function launchAppWithPhrase(testDir: string) {
 test.describe('Session summary excludes saved phrases', () => {
   test('launch passes phraseRanges and the seed summary skips the inserted phrase', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
+    const launchIds: string[] = [];
     try {
-      const { app } = await launchAppWithPhrase(testDir);
+      const launched = await launchAppWithPhrase(testDir);
+      app = launched.app;
       await app.close();
+      app = null;
+
+      const ids = readLaunchIds(testDir);
+      launchIds.push(...ids);
+      expect(ids).toHaveLength(1);
 
       // The launch call carries the phrase spans tracked by the editor
       const calls = readLaunchCalls(testDir);
@@ -135,26 +131,33 @@ test.describe('Session summary excludes saved phrases', () => {
       // describe the task, never the phrase content.
       const scripts = readLaunchScripts(testDir);
       expect(scripts).toHaveLength(1);
-      const script = scripts[0];
-      const payload = readLatestSendPayload();
+      const payload = readSendPayload(ids[0]);
       const text = payload.parts[0].text;
       expect(text).toContain(`Summary of the file content: ${TASK_TEXT}`);
       expect(text).not.toContain('Eres un experto en QA automatizado');
       expect(text).not.toContain('Reglas del proyecto');
       // The API-created session name (pp-create payload) also skips phrase content
-      const create = readLatestCreatePayload();
+      const create = readCreatePayload(ids[0]);
       expect(create.title).toContain(TASK_TEXT);
       expect(create.title).not.toContain('Eres un experto en QA automatizado');
     } finally {
-      await cleanupTestDir(testDir);
+      if (app) await app.close();
+      for (const id of launchIds) removeTestDir(path.join(os.tmpdir(), `pp-launch-${id}`));
+      removeTestDir(testDir);
     }
   });
 
   test('prompt written for the AI still keeps the full content (phrase included)', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
+    const launchIds: string[] = [];
     try {
-      const { app } = await launchAppWithPhrase(testDir);
+      const launched = await launchAppWithPhrase(testDir);
+      app = launched.app;
       await app.close();
+      app = null;
+
+      launchIds.push(...readLaunchIds(testDir));
 
       // The AI still receives the whole prompt (phrases are part of it);
       // only the session-name summary excludes them.
@@ -164,7 +167,9 @@ test.describe('Session summary excludes saved phrases', () => {
       expect(prompt).toContain('Eres un experto en QA automatizado');
       expect(prompt).toContain(TASK_TEXT);
     } finally {
-      await cleanupTestDir(testDir);
+      if (app) await app.close();
+      for (const id of launchIds) removeTestDir(path.join(os.tmpdir(), `pp-launch-${id}`));
+      removeTestDir(testDir);
     }
   });
 });

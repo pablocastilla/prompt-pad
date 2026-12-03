@@ -1,10 +1,9 @@
-import { test, expect, _electron as electron, Page } from '@playwright/test';
+import { test, expect, Page } from '@playwright/test';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
-import { selectOpenCodeProvider } from './helpers';
-
-const MAIN_JS = path.join(__dirname, '..', 'dist-electron', 'main.js');
+import { selectOpenCodeProvider, removeTestDir } from './helpers';
+import { launchTauriApp } from './tauriApp';
 
 function getTestDir(): string {
   const dir = path.join(os.tmpdir(), `pp-test-${crypto.randomUUID()}`);
@@ -51,6 +50,7 @@ async function readTiersFromPicker(page: Page): Promise<Set<string | number>> {
 test.describe('Model Cost Indicators', () => {
   test('shows free badge for free models in model picker', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       saveLaunches(testDir, [
@@ -69,9 +69,8 @@ test.describe('Model Cost Indicators', () => {
         'utf-8'
       );
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.activity-btn').first().click();
@@ -100,13 +99,16 @@ test.describe('Model Cost Indicators', () => {
       expect(count).toBeGreaterThan(0);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('cost indicators show on all model items with real CLI data', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       saveLaunches(testDir, [
@@ -114,9 +116,8 @@ test.describe('Model Cost Indicators', () => {
       ]);
       savePhrases(testDir, []);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.activity-btn').first().click();
@@ -146,13 +147,16 @@ test.describe('Model Cost Indicators', () => {
       expect(indicatorCount).toBeGreaterThan(0);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('cost indicator tooltips show pricing info on hover', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       saveLaunches(testDir, [
@@ -169,9 +173,8 @@ test.describe('Model Cost Indicators', () => {
         'utf-8'
       );
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.activity-btn').first().click();
@@ -201,8 +204,10 @@ test.describe('Model Cost Indicators', () => {
       expect(barsTitle).toBeTruthy();
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
@@ -213,6 +218,7 @@ test.describe('Model Cost Indicators', () => {
   // wrong. This test exercises the catalog end-to-end.
   test('all five cost tiers are populated by Go and Zen catalog', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       saveLaunches(testDir, [{ id: 'l1', name: 'Tiers', folder: '/tmp/a' }]);
@@ -253,9 +259,8 @@ test.describe('Model Cost Indicators', () => {
         'utf-8'
       );
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.activity-btn').first().click();
@@ -287,8 +292,10 @@ test.describe('Model Cost Indicators', () => {
       expect(tiers.has(5)).toBe(true);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
@@ -299,14 +306,14 @@ test.describe('Model Cost Indicators', () => {
   // hit the Go and Zen rows of the same bare name.
   test('specific Go/Zen models get their expected price-based tier', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       saveLaunches(testDir, [{ id: 'l1', name: 'Specific', folder: '/tmp/a' }]);
       savePhrases(testDir, []);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       // Each row uses the unique visible label of a model whose price is
@@ -376,8 +383,10 @@ test.describe('Model Cost Indicators', () => {
       }
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
@@ -387,14 +396,14 @@ test.describe('Model Cost Indicators', () => {
   // catalog and ships with a unique visible label.
   test('tier 4-5 models trigger the expensive-model confirmation dialog', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       saveLaunches(testDir, [{ id: 'l1', name: 'Confirm', folder: '/tmp/a', shortcut: '1' }]);
       savePhrases(testDir, []);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.activity-btn').first().click();
@@ -428,8 +437,10 @@ test.describe('Model Cost Indicators', () => {
       await expect(page.locator('.model-picker-confirm-launch')).toBeVisible();
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 });
@@ -441,6 +452,7 @@ function escapeRegex(s: string): string {
 test.describe('Ctrl+Shift+0 Shortcut', () => {
   test('launch shortcut 0 opens provider picker with Digit0 key', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       saveLaunches(testDir, [
@@ -448,9 +460,8 @@ test.describe('Ctrl+Shift+0 Shortcut', () => {
       ]);
       savePhrases(testDir, []);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.editor-textarea').fill('test prompt');
@@ -461,13 +472,16 @@ test.describe('Ctrl+Shift+0 Shortcut', () => {
       await expect(page.locator('.provider-picker-list')).toBeVisible();
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('migration assigns shortcut 0 to 10th launch when unspecified', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       const launches = Array.from({ length: 10 }, (_, i) => ({
@@ -478,9 +492,8 @@ test.describe('Ctrl+Shift+0 Shortcut', () => {
       saveLaunches(testDir, launches);
       savePhrases(testDir, []);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       let saved: any[] = [];
@@ -501,13 +514,16 @@ test.describe('Ctrl+Shift+0 Shortcut', () => {
       await expect(page.locator('.provider-picker-list')).toBeVisible();
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('Ctrl+Shift+0 does nothing when no launch has shortcut 0', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       saveLaunches(testDir, [
@@ -515,9 +531,8 @@ test.describe('Ctrl+Shift+0 Shortcut', () => {
       ]);
       savePhrases(testDir, []);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.editor-textarea').fill('test prompt');
@@ -527,8 +542,10 @@ test.describe('Ctrl+Shift+0 Shortcut', () => {
       await expect(page.locator('.model-picker-overlay')).not.toBeVisible();
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 });

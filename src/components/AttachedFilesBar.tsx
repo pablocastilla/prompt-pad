@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import { useStore } from '../store';
 import { t } from '../i18n';
 import type { AttachedFile } from '../types';
@@ -116,10 +116,45 @@ export function AttachedFilesBar({ tabId }: Props) {
     setIsDragOver(false);
   }, []);
 
+  useEffect(() => {
+    const onTauriDragOver = () => setIsDragOver(true);
+    const onTauriDragLeave = () => setIsDragOver(false);
+    const onTauriDrop = async (e: Event) => {
+      setIsDragOver(false);
+      const detail = (e as CustomEvent<{ paths?: string[] } | string[]>).detail;
+      const paths = Array.isArray(detail) ? detail : detail?.paths;
+      if (!paths || paths.length === 0) return;
+
+      const resolved: { name: string; path: string; size: number }[] = [];
+      for (const filePath of paths) {
+        if (!filePath) continue;
+        try {
+          const info = await window.electronAPI.getFileInfo(filePath);
+          if (info) {
+            resolved.push({ name: info.name, path: filePath, size: info.size });
+          }
+        } catch {
+          // Skip unreadable or non-file drop entries
+        }
+      }
+      if (resolved.length > 0) attachPaths(resolved);
+    };
+
+    window.addEventListener('prompt-pad:tauri-drag-over', onTauriDragOver);
+    window.addEventListener('prompt-pad:tauri-drag-leave', onTauriDragLeave);
+    window.addEventListener('prompt-pad:tauri-drop', onTauriDrop);
+    return () => {
+      window.removeEventListener('prompt-pad:tauri-drag-over', onTauriDragOver);
+      window.removeEventListener('prompt-pad:tauri-drag-leave', onTauriDragLeave);
+      window.removeEventListener('prompt-pad:tauri-drop', onTauriDrop);
+    };
+  }, [attachPaths]);
+
   const handlePaste = useCallback(async (e: React.ClipboardEvent) => {
     const hasFiles  = e.clipboardData.files.length > 0;
     const hasImages = Array.from(e.clipboardData.items).some(i => i.kind === 'file' && i.type.startsWith('image/'));
-    const hasNativeImage = !hasFiles && !hasImages && window.electronAPI.clipboardHasImage();
+    const pastedText = e.clipboardData.getData('text/plain');
+    const hasNativeImage = !hasFiles && !hasImages && (window.electronAPI.clipboardHasImage() || !pastedText);
 
     if (!hasFiles && !hasImages && !hasNativeImage) return;
     e.preventDefault();

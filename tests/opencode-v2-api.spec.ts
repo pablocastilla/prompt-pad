@@ -1,37 +1,13 @@
 import { test, expect } from '@playwright/test';
-import { RemoteSessionsServer } from '../electron/remoteServer';
-import { buildOpenCodeShScript, buildOpenCodeWinScript } from '../electron/launcherScripts';
-import { resolveOpenCodeLaunchModel, DEFAULT_OPENCODE_MODEL } from '../electron/opencodeApi';
-import type { OpenCodeSession } from '../electron/sessionTypes';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { startFakeOpenCode, type FakeV2Form, type FakeV2Permission } from './fakeOpenCodeServer';
+import { removeTestDir } from './helpers';
+import { execSql, initOpenCodeSchema } from './sqliteHelper';
+import { launchTauriApp } from './tauriApp';
 
 const SESSION_ID = 'ses_fake';
-
-function session(overrides: Partial<OpenCodeSession> = {}): OpenCodeSession {
-  const now = Date.now();
-  return {
-    id: SESSION_ID,
-    turnId: SESSION_ID,
-    title: 'V2 session',
-    directory: 'C:\\projects\\v2',
-    parentId: null,
-    model: 'opencode/deepseek-v4.1-flash-free',
-    status: 'working',
-    createdAt: now - 5_000,
-    updatedAt: now,
-    completedAt: null,
-    expiresAt: null,
-    activity: [],
-    source: 'opencode',
-    ...overrides,
-  };
-}
-
-function monitorWith(sessions: OpenCodeSession[]) {
-  return {
-    read: () => ({ dbPath: 'opencode.db', sessions, hiddenCount: 0, checkedAt: Date.now() }),
-  } as unknown as ConstructorParameters<typeof RemoteSessionsServer>[0];
-}
 
 const form: FakeV2Form = {
   id: 'frm_1',
@@ -61,58 +37,130 @@ const permission: FakeV2Permission = {
   save: ['bash'],
 };
 
+function makeTestDir(prefix: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({
+    language: 'en',
+    theme: 'dark',
+    useOneDrive: false,
+  }));
+  return dir;
+}
+
+function seedV2Session(dir: string, options: { completed?: boolean } = {}) {
+  const dbPath = path.join(dir, 'opencode.db');
+  initOpenCodeSchema(dbPath);
+  execSql(dbPath, `
+    CREATE TABLE IF NOT EXISTS session_v2 (
+      id TEXT PRIMARY KEY, slug TEXT, title TEXT, directory TEXT, parent_id TEXT,
+      agent TEXT, model TEXT, time_created INTEGER, time_updated INTEGER, time_idle INTEGER, time_archived INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS session_message (
+      id TEXT PRIMARY KEY, session_id TEXT, type TEXT, data TEXT, time_created INTEGER, seq INTEGER
+    );
+  `);
+  const now = Date.now();
+  execSql(
+    dbPath,
+    'INSERT INTO session_v2 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [
+      SESSION_ID, 'v2-session', 'V2 session', 'C:\\projects\\v2', null, 'build',
+      JSON.stringify({ providerID: 'opencode', id: 'deepseek-v4.1-flash-free' }),
+      now - 5_000, now, options.completed ? now : null, null,
+    ],
+  );
+  execSql(
+    dbPath,
+    'INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?)',
+    [SESSION_ID + '-user', SESSION_ID, 'user', JSON.stringify({ text: 'Write tests' }), now - 4_000, 1],
+  );
+  execSql(
+    dbPath,
+    'INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?)',
+    [
+      SESSION_ID + '-assistant', SESSION_ID, 'assistant',
+      JSON.stringify({
+        content: [{ type: 'text', text: 'Working on it.' }],
+        model: { providerID: 'opencode', id: 'deepseek-v4.1-flash-free' },
+        ...(options.completed ? { finish: 'stop', time: { created: now - 2_000, completed: now } } : {}),
+      }),
+      now - 1_000, 2,
+    ],
+  );
+  if (options.completed) {
+    execSql(
+      dbPath,
+      'INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?)',
+      [SESSION_ID + '-idle', SESSION_ID, 'idle', JSON.stringify({ time: { created: now }, outcome: 'succeeded' }), now, 3],
+    );
+  }
+}
+
+function seedV1Session(dir: string) {
+  const dbPath = path.join(dir, 'opencode.db');
+  initOpenCodeSchema(dbPath);
+  const now = Date.now();
+  execSql(
+    dbPath,
+    'INSERT INTO session VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [SESSION_ID, 'V1 session', 'C:\\projects\\v1', null, now - 5_000, now, null],
+  );
+  execSql(
+    dbPath,
+    'INSERT INTO message VALUES (?, ?, ?, ?, ?)',
+    [SESSION_ID + '-user', SESSION_ID, now - 4_000, now - 4_000, JSON.stringify({ role: 'user', time: { created: now - 4_000 } })],
+  );
+  execSql(
+    dbPath,
+    'INSERT INTO message VALUES (?, ?, ?, ?, ?)',
+    [SESSION_ID + '-assistant', SESSION_ID, now - 1_000, now - 1_000, JSON.stringify({
+      role: 'assistant', time: { created: now - 1_000 }, modelID: 'glm-5.3-flash', providerID: 'opencode',
+    })],
+  );
+}
+
 test.describe('OpenCode 2 HTTP integration', () => {
   test('sends board messages through /api/session/:id/prompt', async () => {
+    const dir = makeTestDir('pp-oc-v2-send-');
     const fake = await startFakeOpenCode({ flavor: 'v2', sessionID: SESSION_ID });
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
-      const server = new RemoteSessionsServer(monitorWith([session()]), null, { base: fake.url });
-      const result = await server.sendToSessionForIpc(SESSION_ID, 'ship it');
+      seedV2Session(dir);
+      app = await launchTauriApp(dir, {
+        env: { PROMPT_PAD_OPENCODE_TEST_API: fake.url, PROMPT_PAD_DISABLE_SERVICE_START: '1' },
+      });
 
+      const result = await app.page.evaluate((id) => window.electronAPI.sendOpenCodeMessage(id, 'ship it'), SESSION_ID);
       expect(result.id).toBe(SESSION_ID);
+
       const prompt = fake.last('POST', `/api/session/${SESSION_ID}/prompt`);
       expect(prompt).toBeDefined();
       expect(prompt?.body).toEqual({ text: 'ship it', delivery: 'steer' });
       // The old v1 endpoint must not be called against a v2 server.
       expect(fake.requests.some(request => request.path.includes('prompt_async'))).toBe(false);
-    } finally {
-      await fake.close();
-    }
-  });
 
-  test('creates a shared session with the selected model and delivers the launch prompt', async () => {
-    const fake = await startFakeOpenCode({ flavor: 'v2', sessionID: SESSION_ID });
-    try {
-      const server = new RemoteSessionsServer(monitorWith([]), null, { base: fake.url });
-      const created = await server.createSessionWithPrompt({
-        title: 'My prompt',
-        prompt: 'Read the file at C:\\tmp\\prompt.txt',
-        directory: 'C:\\projects\\v2',
-        model: 'opencode/deepseek-v4.1-flash-free',
-      });
-
-      expect(created).toMatchObject({ id: 'ses_created_by_pad', promptSent: true, flavor: 'v2' });
-      expect(created.serverUrl).toBe(fake.url);
-      const sessionCreate = fake.last('POST', '/api/session');
-      expect(sessionCreate?.body).toEqual({
-        title: 'My prompt',
-        location: { directory: 'C:\\projects\\v2' },
-        model: { providerID: 'opencode', id: 'deepseek-v4.1-flash-free' },
-      });
-      const prompt = fake.last('POST', '/api/session/ses_created_by_pad/prompt');
-      expect(prompt?.body.text).toBe('Read the file at C:\\tmp\\prompt.txt');
+      await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       await fake.close();
+      removeTestDir(dir);
     }
   });
 
   test('maps OpenCode 2 permissions and forms into the board question model', async () => {
+    const dir = makeTestDir('pp-oc-v2-int-');
     const fake = await startFakeOpenCode({
       flavor: 'v2', sessionID: SESSION_ID, forms: [form], permissions: [permission],
     });
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
-      const server = new RemoteSessionsServer(monitorWith([session()]), null, { base: fake.url });
-      const interactions = await server.listInteractions();
+      seedV2Session(dir);
+      app = await launchTauriApp(dir, {
+        env: { PROMPT_PAD_OPENCODE_TEST_API: fake.url, PROMPT_PAD_DISABLE_SERVICE_START: '1' },
+      });
 
+      const interactions = await app.page.evaluate(() => window.electronAPI.getOpenCodeInteractions());
       expect(interactions.permissions).toEqual([{
         id: 'per_1', sessionID: SESSION_ID, permission: 'bash',
         patterns: ['rm -rf build'], always: ['bash'],
@@ -127,43 +175,60 @@ test.describe('OpenCode 2 HTTP integration', () => {
       expect(question.questions[1]).toMatchObject({ header: 'Extras', multiple: true, custom: false });
 
       // Replies travel to the session-scoped v2 endpoints with option VALUES.
-      await server.replyPermission('per_1', 'always');
+      await app.page.evaluate(() => window.electronAPI.replyOpenCodePermission('per_1', 'always'));
       const permissionReply = fake.last('POST', `/api/session/${SESSION_ID}/permission/per_1/reply`);
       expect(permissionReply?.body).toEqual({ decision: 'always' });
 
-      await server.replyQuestion('frm_1', [['My own database'], ['Alpha', 'Beta']]);
+      await app.page.evaluate(() => window.electronAPI.replyOpenCodeQuestion('frm_1', [['My own database'], ['Alpha', 'Beta']]));
       const formReply = fake.last('POST', `/api/session/${SESSION_ID}/form/frm_1/reply`);
       expect(formReply?.body).toEqual({ answer: { db: 'My own database', extras: ['a', 'b'] } });
+
+      await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       await fake.close();
+      removeTestDir(dir);
     }
   });
 
   test('does not poll completed sessions for pending interactions', async () => {
+    const dir = makeTestDir('pp-oc-v2-done-');
     const fake = await startFakeOpenCode({ flavor: 'v2', sessionID: SESSION_ID, forms: [form], permissions: [permission] });
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
-      const server = new RemoteSessionsServer(
-        monitorWith([session({ status: 'completed', completedAt: Date.now(), expiresAt: Date.now() + 60_000 })]),
-        null,
-        { base: fake.url },
-      );
-      const interactions = await server.listInteractions();
+      seedV2Session(dir, { completed: true });
+      app = await launchTauriApp(dir, {
+        env: { PROMPT_PAD_OPENCODE_TEST_API: fake.url, PROMPT_PAD_DISABLE_SERVICE_START: '1' },
+      });
+
+      const interactions = await app.page.evaluate(() => window.electronAPI.getOpenCodeInteractions());
       expect(interactions).toEqual({ permissions: [], questions: [] });
       expect(fake.requests.some(request => request.path.includes(`/api/session/${SESSION_ID}/form`))).toBe(false);
       expect(fake.requests.some(request => request.path.includes(`/api/session/${SESSION_ID}/permission`))).toBe(false);
+
+      await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       await fake.close();
+      removeTestDir(dir);
     }
   });
 
   test('serves v2 interactions to the mobile page and sends from the phone', async () => {
+    const dir = makeTestDir('pp-oc-v2-mobile-');
     const fake = await startFakeOpenCode({
       flavor: 'v2', sessionID: SESSION_ID, forms: [form], permissions: [permission],
     });
-    const server = new RemoteSessionsServer(monitorWith([session()]), null, { base: fake.url });
-    const port = await server.start(0, '127.0.0.1');
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
-      const key = server.accessToken;
+      seedV2Session(dir);
+      app = await launchTauriApp(dir, {
+        env: { PROMPT_PAD_OPENCODE_TEST_API: fake.url, PROMPT_PAD_DISABLE_SERVICE_START: '1' },
+      });
+
+      const { port, key } = await app.page.evaluate(() => window.electronAPI.startRemoteSessions());
       const payload = await fetch(`http://127.0.0.1:${port}/api/sessions?key=${encodeURIComponent(key)}`)
         .then(response => response.json());
       expect(payload.sendEnabled).toBe(true);
@@ -179,13 +244,18 @@ test.describe('OpenCode 2 HTTP integration', () => {
       expect(send.status).toBe(200);
       await expect.poll(() => fake.last('POST', `/api/session/${SESSION_ID}/prompt`)?.body?.text)
         .toBe('from the phone');
+
+      await app.close();
+      app = null;
     } finally {
-      server.stop();
+      if (app) await app.close();
       await fake.close();
+      removeTestDir(dir);
     }
   });
 
   test('keeps OpenCode 1 servers working through the flat API', async () => {
+    const dir = makeTestDir('pp-oc-v1-compat-');
     const fake = await startFakeOpenCode({
       flavor: 'v1',
       sessionID: SESSION_ID,
@@ -195,96 +265,88 @@ test.describe('OpenCode 2 HTTP integration', () => {
         questions: [{ header: 'Pick', question: 'Which one?', options: [{ label: 'One', description: '' }], custom: true }],
       }],
     });
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
-      const server = new RemoteSessionsServer(monitorWith([session()]), null, { base: fake.url });
-      await server.sendToSessionForIpc(SESSION_ID, 'v1 message');
+      seedV1Session(dir);
+      app = await launchTauriApp(dir, {
+        env: { PROMPT_PAD_OPENCODE_TEST_API: fake.url, PROMPT_PAD_DISABLE_SERVICE_START: '1' },
+      });
+
+      await app.page.evaluate((id) => window.electronAPI.sendOpenCodeMessage(id, 'v1 message'), SESSION_ID);
       expect(fake.last('POST', `/session/${SESSION_ID}/prompt_async`)?.body).toEqual({
         parts: [{ type: 'text', text: 'v1 message' }],
       });
 
-      const interactions = await server.listInteractions();
+      const interactions = await app.page.evaluate(() => window.electronAPI.getOpenCodeInteractions());
       expect(interactions.permissions).toHaveLength(1);
       expect(interactions.questions[0].id).toBe('que_1');
 
-      await server.replyPermission('per_1', 'once');
+      await app.page.evaluate(() => window.electronAPI.replyOpenCodePermission('per_1', 'once'));
       expect(fake.last('POST', '/permission/per_1/reply')?.body).toEqual({ reply: 'once' });
-      await server.replyQuestion('que_1', [['One']]);
+      await app.page.evaluate(() => window.electronAPI.replyOpenCodeQuestion('que_1', [['One']]));
       expect(fake.last('POST', '/question/que_1/reply')?.body).toEqual({ answers: [['One']] });
 
-      // v1 launch flow: minimal session body, model travels with the prompt.
-      const created = await server.createSessionWithPrompt({
-        title: 'v1 launch', prompt: 'v1 prompt', directory: 'C:\\projects\\v1',
-        model: 'opencode/glm-5.3-flash',
-      });
-      expect(created).toMatchObject({ id: 'ses_created_by_pad', promptSent: true, flavor: 'v1' });
-      const createCall = fake.requests.find(request =>
-        request.method === 'POST' && request.path.startsWith('/session?directory='));
-      expect(createCall?.body).toEqual({ title: 'v1 launch' });
-      expect(fake.last('POST', '/session/ses_created_by_pad/prompt_async')?.body).toEqual({
-        parts: [{ type: 'text', text: 'v1 prompt' }],
-        model: { providerID: 'opencode', modelID: 'glm-5.3-flash' },
-      });
+      await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       await fake.close();
+      removeTestDir(dir);
     }
   });
 });
 
-test.describe('OpenCode launch script for the shared server', () => {
-  test('Windows attach script opens the existing session instead of a private server', () => {
-    const script = buildOpenCodeWinScript({
-      cli: 'opencode',
-      workDir: 'C:\\test\\work',
-      sessionId: "ses_abc'123",
-      yolo: true,
-      launchTmpDir: 'C:\\test\\launch-tmp',
-    });
-    expect(script).toContain("$ocArgs = @('--session', 'ses_abc''123', '--auto')");
-    expect(script).toContain('& $opencodePath @ocArgs');
-    expect(script).not.toContain('--standalone');
-    expect(script).not.toContain('OPENCODE_CONFIG');
-    expect(script).toContain("Remove-Item -LiteralPath 'C:\\test\\launch-tmp' -Recurse -Force");
-  });
+test.describe('OpenCode launch script and default model contract', () => {
+  test('executeLaunch captures standalone OpenCode script and maps opencode2 canonically', async () => {
+    const dir = makeTestDir('pp-oc-v2-script-');
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
+    const launchDirs: string[] = [];
+    try {
+      app = await launchTauriApp(dir);
+      const defaults = await app.page.evaluate(() => window.electronAPI.getDefaultModels());
+      expect(defaults.opencode).toBe('opencode/deepseek-v4.1-flash-free');
 
-  test('Unix attach script opens the existing session', () => {
-    const script = buildOpenCodeShScript({
-      cli: 'opencode',
-      workDir: '/home/user/work',
-      sessionId: 'ses_abc123',
-      yolo: false,
-      launchTmpDir: '/tmp/pp-launch-1',
-    });
-    expect(script).toContain('opencode --session "ses_abc123"');
-    expect(script).not.toContain('--standalone');
-    expect(script).not.toContain('OPENCODE_CONFIG');
-  });
+      const launched = await app.page.evaluate(() =>
+        window.electronAPI.executeLaunch({
+          tool: 'opencode2',
+          model: 'opencode/glm-5.3-flash',
+          folder: 'C:\\test\\work',
+          yolo: true,
+          prompt: 'Ship v2 feature',
+          mode: 'interactive',
+        }),
+      );
+      expect(launched).toBe(true);
 
-  test('OpenCode 1 attach script keeps the old server + password contract', () => {
-    const options = {
-      cli: 'opencode' as const,
-      workDir: 'C:\\test\\work',
-      sessionId: 'ses_v1',
-      serverUrl: 'http://127.0.0.1:4096',
-      password: 'p@ss',
-      yolo: true,
-      launchTmpDir: 'C:\\test\\launch-tmp',
-    };
-    const win = buildOpenCodeWinScript(options);
-    expect(win).toContain("$ocArgs = @('attach', 'http://127.0.0.1:4096', '-s', 'ses_v1', '-p', 'p@ss')");
-    expect(win).not.toContain('--auto');
-    expect(win).not.toContain('--standalone');
+      await app.close();
+      app = null;
 
-    const unix = buildOpenCodeShScript({ ...options, workDir: '/home/user/work', launchTmpDir: '/tmp/pp-1' });
-    expect(unix).toContain('opencode attach "http://127.0.0.1:4096" -s "ses_v1" -p "p@ss"');
-    expect(unix).not.toContain('--auto');
-  });
+      const callFiles = fs.readdirSync(dir).filter(f => f.startsWith('launch-call-') && f.endsWith('.json'));
+      expect(callFiles).toHaveLength(1);
+      const id = callFiles[0].replace(/^launch-call-/, '').replace(/\.json$/, '');
+      launchDirs.push(path.join(os.tmpdir(), `pp-launch-${id}`));
 
-  test('stale pinned models fall back to the free default when the model list is known', () => {
-    const available = [DEFAULT_OPENCODE_MODEL, 'opencode/glm-5.3-flash'];
-    expect(resolveOpenCodeLaunchModel('opencode/minimax-m2.5-free', available)).toBe(DEFAULT_OPENCODE_MODEL);
-    expect(resolveOpenCodeLaunchModel('opencode/glm-5.3-flash', available)).toBe('opencode/glm-5.3-flash');
-    // Without a model list the selection is left untouched.
-    expect(resolveOpenCodeLaunchModel('opencode/minimax-m2.5-free', [])).toBe('opencode/minimax-m2.5-free');
-    expect(DEFAULT_OPENCODE_MODEL).toBe('opencode/deepseek-v4.1-flash-free');
+      const callJson = JSON.parse(fs.readFileSync(path.join(dir, callFiles[0]), 'utf8'));
+      expect(callJson.tool).toBe('opencode');
+      expect(callJson.normalizedModel).toBe('opencode/glm-5.3-flash');
+
+      const script = fs.readFileSync(path.join(dir, `launch-script-${id}.ps1`), 'utf8');
+      expect(script).toContain("Set-Location -LiteralPath 'C:\\test\\work'");
+      expect(script).toContain('$env:OPENCODE_CONFIG =');
+      expect(script).toContain('--standalone');
+      expect(script).toContain('--auto');
+      expect(script).toContain('& $opencodePath @ocArgs');
+      expect(script).toContain(`Remove-Item -LiteralPath`);
+
+      const createJson = JSON.parse(fs.readFileSync(path.join(os.tmpdir(), `pp-launch-${id}`, `pp-create-${id}.json`), 'utf8'));
+      expect(createJson.title).toContain('Ship v2 feature');
+      const sendJson = JSON.parse(fs.readFileSync(path.join(os.tmpdir(), `pp-launch-${id}`, `pp-send-${id}.json`), 'utf8'));
+      expect(sendJson.parts[0].text).toContain('Summary of the file content: Ship v2 feature');
+      expect(sendJson.model).toEqual({ providerID: 'opencode', modelID: 'glm-5.3-flash' });
+    } finally {
+      if (app) await app.close();
+      for (const ld of launchDirs) removeTestDir(ld);
+      removeTestDir(dir);
+    }
   });
 });

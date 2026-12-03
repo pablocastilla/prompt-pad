@@ -1,19 +1,14 @@
-import { test, expect, _electron as electron } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
 import { removeTestDir } from './helpers';
-
-const MAIN_JS = path.join(__dirname, '..', 'dist-electron', 'main.js');
+import { launchTauriApp } from './tauriApp';
 
 function getTestDir(): string {
   const dir = path.join(os.tmpdir(), `pp-test-${crypto.randomUUID()}`);
   fs.mkdirSync(dir, { recursive: true });
   return dir;
-}
-
-function launchWithTestDir(testDir: string) {
-  return electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
 }
 
 function writeTestSettings(testDir: string, extra: Record<string, unknown> = {}) {
@@ -28,10 +23,10 @@ function writeTestSettings(testDir: string, extra: Record<string, unknown> = {})
 test.describe('Antigravity Models Feature', () => {
   test('getAntigravityModels IPC returns models without tab characters in id or label', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
-      const app = await launchWithTestDir(testDir);
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       const models = await page.evaluate(async () => {
         return (window as unknown as {
@@ -56,13 +51,16 @@ test.describe('Antigravity Models Feature', () => {
       }
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });
 
   test('mock-antigravity-models.json is respected in test mode', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       const customModels = [
         { id: 'gemini-test-custom', label: 'Gemini Test Custom' },
@@ -74,9 +72,8 @@ test.describe('Antigravity Models Feature', () => {
         'utf-8'
       );
 
-      const app = await launchWithTestDir(testDir);
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       const models = await page.evaluate(async () => {
         return (window as unknown as {
@@ -87,13 +84,16 @@ test.describe('Antigravity Models Feature', () => {
       expect(models).toEqual(customModels);
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });
 
   test('ModelPicker opens for Antigravity via numeric key 5 and displays models', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       writeTestSettings(testDir);
       fs.writeFileSync(path.join(testDir, 'launches.json'), JSON.stringify([
@@ -101,9 +101,8 @@ test.describe('Antigravity Models Feature', () => {
       ], null, 2), 'utf-8');
       fs.writeFileSync(path.join(testDir, 'phrases.json'), '[]', 'utf-8');
 
-      const app = await launchWithTestDir(testDir);
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       await page.locator('.activity-btn').first().click();
       await page.locator('.launch-list-item').first().click();
@@ -124,13 +123,16 @@ test.describe('Antigravity Models Feature', () => {
       expect(itemCount).toBeGreaterThan(0);
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });
 
   test('ModelPicker search box filters Antigravity models', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       writeTestSettings(testDir);
       fs.writeFileSync(path.join(testDir, 'launches.json'), JSON.stringify([
@@ -138,9 +140,8 @@ test.describe('Antigravity Models Feature', () => {
       ], null, 2), 'utf-8');
       fs.writeFileSync(path.join(testDir, 'phrases.json'), '[]', 'utf-8');
 
-      const app = await launchWithTestDir(testDir);
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       await page.locator('.activity-btn').first().click();
       await page.locator('.launch-list-item').first().click();
@@ -169,13 +170,16 @@ test.describe('Antigravity Models Feature', () => {
       expect(firstText.toLowerCase()).toContain('claude');
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });
 
   test('Antigravity models always refresh when provider is opened', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       writeTestSettings(testDir);
       fs.writeFileSync(path.join(testDir, 'launches.json'), JSON.stringify([
@@ -191,9 +195,8 @@ test.describe('Antigravity Models Feature', () => {
         'utf-8'
       );
 
-      const app = await launchWithTestDir(testDir);
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       await page.locator('.activity-btn').first().click();
       await page.locator('.launch-list-item').first().click();
@@ -234,13 +237,16 @@ test.describe('Antigravity Models Feature', () => {
       await expect(page.locator('.model-picker-item-label', { hasText: 'Gemini V2 Refreshed' })).toBeVisible({ timeout: 5000 });
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });
 
   test('refresh button reloads models in Antigravity model picker', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       writeTestSettings(testDir);
       fs.writeFileSync(path.join(testDir, 'launches.json'), JSON.stringify([
@@ -251,9 +257,8 @@ test.describe('Antigravity Models Feature', () => {
       const initial = [{ id: 'gemini-initial', label: 'Gemini Initial 1' }];
       fs.writeFileSync(path.join(testDir, 'mock-antigravity-models.json'), JSON.stringify(initial), 'utf-8');
 
-      const app = await launchWithTestDir(testDir);
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       await page.locator('.activity-btn').first().click();
       await page.locator('.launch-list-item').first().click();
@@ -278,18 +283,20 @@ test.describe('Antigravity Models Feature', () => {
       await expect(page.locator('.model-picker-item-label', { hasText: 'Gemini Clicked Refresh' })).toBeVisible({ timeout: 10000 });
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });
 
   test('OneDrive sync remains completely untouched during Antigravity model operations', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       writeTestSettings(testDir, { useOneDrive: false });
-      const app = await launchWithTestDir(testDir);
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       await page.evaluate(async () => {
         return (window as unknown as {
@@ -302,7 +309,9 @@ test.describe('Antigravity Models Feature', () => {
       expect(settings.useOneDrive).toBe(false);
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });

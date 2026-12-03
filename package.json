@@ -1,17 +1,18 @@
 {
   "name": "prompt-pad",
-  "version": "3.25.0",
+  "version": "4.0.0",
   "description": "A Notepad-like desktop app for creating and managing AI prompts",
-  "main": "dist-electron/main.js",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc && vite build && tsc -p tsconfig.node.json",
+    "dev": "tauri dev",
+    "dev:frontend": "vite",
+    "build": "tsc && vite build && cargo build --manifest-path src-tauri/Cargo.toml --release --features tauri/custom-protocol",
+    "build:frontend": "tsc && vite build",
     "preview": "vite preview",
+    "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml",
     "test": "playwright test",
-    "dist": "npm run build && electron-builder",
-    "dist:win": "npm run build && electron-builder --win",
-    "dist:mac": "npm run build && electron-builder --mac",
-    "postinstall": "electron-rebuild -f -w better-sqlite3"
+    "dist:win": "tauri build --bundles nsis",
+    "dist:mac": "tauri build --bundles dmg,app",
+    "dist": "tauri build"
   },
   "author": "Pablo",
   "license": "MIT",
@@ -20,29 +21,21 @@
     "url": "https://github.com/pablocastilla/prompt-pad.git"
   },
   "dependencies": {
-    "better-sqlite3": "^12.10.0",
-    "electron-log": "^5.4.4",
-    "electron-updater": "^6.8.3",
-    "qrcode": "^1.5.4",
+    "@tauri-apps/api": "^2",
+    "@tauri-apps/plugin-dialog": "^2",
     "simple-icons": "^16.20.0",
     "zustand": "^5.0.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.59.1",
-    "@types/better-sqlite3": "^7.6.13",
-    "@types/qrcode": "^1.5.6",
+    "@tauri-apps/cli": "^2",
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.0",
-    "electron": "^39.8.5",
-    "electron-builder": "^26.8.1",
     "playwright": "^1.59.1",
-    "rcedit": "^5.0.2",
     "react": "^18.3.0",
     "react-dom": "^18.3.0",
     "typescript": "^5.6.0",
-    "vite": "^6.0.0",
-    "vite-plugin-electron": "^0.28.0",
-    "vite-plugin-electron-renderer": "^0.14.0"
+    "vite": "^6.0.0"
   }
 }

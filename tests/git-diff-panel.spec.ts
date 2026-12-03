@@ -1,10 +1,10 @@
-import { test, expect, _electron as electron } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
 import { execSync } from 'child_process';
-
-const MAIN_JS = path.join(__dirname, '..', 'dist-electron', 'main.js');
+import { removeTestDir } from './helpers';
+import { launchTauriApp } from './tauriApp';
 
 function getTestDir(): string {
   const dir = path.join(os.tmpdir(), `pp-test-${crypto.randomUUID()}`);
@@ -48,6 +48,7 @@ test.describe('Git diff panel', () => {
 
   test('git panel is not visible before any launch', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       savePhrases(testDir, []);
@@ -55,21 +56,23 @@ test.describe('Git diff panel', () => {
         { id: 'l1', name: 'Test', folder: '/tmp/nonexistent' },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await expect(page.locator('.git-panel')).toHaveCount(0);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('git panel appears after launching with a folder', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       const repoDir = path.join(testDir, 'my-repo');
       initGitRepo(repoDir);
@@ -80,9 +83,8 @@ test.describe('Git diff panel', () => {
         { id: 'l1', name: 'My Repo', folder: repoDir },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.editor-textarea').fill('test prompt');
@@ -99,13 +101,16 @@ test.describe('Git diff panel', () => {
       await expect(page.locator('.git-panel-title')).toHaveText('Git Changes');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('git panel shows changed files after launch', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       const repoDir = path.join(testDir, 'my-repo');
       initGitRepo(repoDir);
@@ -116,9 +121,8 @@ test.describe('Git diff panel', () => {
         { id: 'l1', name: 'My Repo', folder: repoDir },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.editor-textarea').fill('test prompt');
@@ -141,13 +145,16 @@ test.describe('Git diff panel', () => {
       expect(texts).toContain('new-file.ts');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('git panel shows correct status indicators', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       const repoDir = path.join(testDir, 'my-repo');
       initGitRepo(repoDir);
@@ -158,9 +165,8 @@ test.describe('Git diff panel', () => {
         { id: 'l1', name: 'My Repo', folder: repoDir },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.editor-textarea').fill('test prompt');
@@ -181,13 +187,16 @@ test.describe('Git diff panel', () => {
       expect(badgeTexts).toContain('?');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('clicking a file shows its diff', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       const repoDir = path.join(testDir, 'my-repo');
       initGitRepo(repoDir);
@@ -198,9 +207,8 @@ test.describe('Git diff panel', () => {
         { id: 'l1', name: 'My Repo', folder: repoDir },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.editor-textarea').fill('test prompt');
@@ -222,13 +230,16 @@ test.describe('Git diff panel', () => {
       await expect(page.locator('.git-diff-content')).toBeVisible();
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('diff shows the correct filename and content', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       const repoDir = path.join(testDir, 'my-repo');
       initGitRepo(repoDir);
@@ -239,9 +250,8 @@ test.describe('Git diff panel', () => {
         { id: 'l1', name: 'My Repo', folder: repoDir },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.editor-textarea').fill('test prompt');
@@ -265,13 +275,16 @@ test.describe('Git diff panel', () => {
       await expect(page.locator('.git-diff-content')).toBeVisible();
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('back button returns to file list from diff view', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       const repoDir = path.join(testDir, 'my-repo');
       initGitRepo(repoDir);
@@ -282,9 +295,8 @@ test.describe('Git diff panel', () => {
         { id: 'l1', name: 'My Repo', folder: repoDir },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.editor-textarea').fill('test prompt');
@@ -312,13 +324,16 @@ test.describe('Git diff panel', () => {
       await expect(page.locator('.git-panel-diff-header')).toHaveCount(0);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('close button hides the git panel', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       const repoDir = path.join(testDir, 'my-repo');
       initGitRepo(repoDir);
@@ -329,9 +344,8 @@ test.describe('Git diff panel', () => {
         { id: 'l1', name: 'My Repo', folder: repoDir },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.editor-textarea').fill('test prompt');
@@ -352,13 +366,16 @@ test.describe('Git diff panel', () => {
       await expect(page.locator('.git-panel')).toHaveCount(0);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('git panel shows no changes for clean repo', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       const repoDir = path.join(testDir, 'clean-repo');
       fs.mkdirSync(repoDir, { recursive: true });
@@ -375,9 +392,8 @@ test.describe('Git diff panel', () => {
         { id: 'l1', name: 'Clean Repo', folder: repoDir },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.editor-textarea').fill('test prompt');
@@ -394,13 +410,16 @@ test.describe('Git diff panel', () => {
       await expect(page.locator('.git-panel-empty')).toHaveText('No changes detected');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('git panel handles non-git folder gracefully', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       const plainDir = path.join(testDir, 'non-git-folder');
       fs.mkdirSync(plainDir, { recursive: true });
@@ -412,9 +431,8 @@ test.describe('Git diff panel', () => {
         { id: 'l1', name: 'Plain Folder', folder: plainDir },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.editor-textarea').fill('test prompt');
@@ -431,13 +449,16 @@ test.describe('Git diff panel', () => {
       await expect(page.locator('.git-panel-empty')).toHaveText('No changes detected');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('multiple launches reuse the same git panel for the new folder', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       const repoDir1 = path.join(testDir, 'repo1');
       initGitRepo(repoDir1);
@@ -458,9 +479,8 @@ test.describe('Git diff panel', () => {
         { id: 'l2', name: 'Repo 2', folder: repoDir2, shortcut: '2' },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.editor-textarea').fill('test prompt');
@@ -495,13 +515,16 @@ test.describe('Git diff panel', () => {
       expect(texts).toContain('main.ts');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('diff shows staged changes', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       const repoDir = path.join(testDir, 'staged-repo');
       fs.mkdirSync(repoDir, { recursive: true });
@@ -521,9 +544,8 @@ test.describe('Git diff panel', () => {
         { id: 'l1', name: 'Staged Repo', folder: repoDir },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.editor-textarea').fill('test prompt');
@@ -546,13 +568,16 @@ test.describe('Git diff panel', () => {
       expect(diffText).toContain('staged change');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('diff shows untracked file content', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       const repoDir = path.join(testDir, 'untracked-repo');
       fs.mkdirSync(repoDir, { recursive: true });
@@ -571,9 +596,8 @@ test.describe('Git diff panel', () => {
         { id: 'l1', name: 'Untracked Repo', folder: repoDir },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.editor-textarea').fill('test prompt');
@@ -599,13 +623,16 @@ test.describe('Git diff panel', () => {
       expect(diffText).toContain('+const y = 2;');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('git panel has resize handle', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       const repoDir = path.join(testDir, 'resize-repo');
       initGitRepo(repoDir);
@@ -616,9 +643,8 @@ test.describe('Git diff panel', () => {
         { id: 'l1', name: 'Resize Repo', folder: repoDir },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.editor-textarea').fill('test prompt');
@@ -634,12 +660,15 @@ test.describe('Git diff panel', () => {
       await expect(page.locator('.git-panel-resize-handle')).toBeVisible();
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
   test('git panel resize changes width', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       const repoDir = path.join(testDir, 'resize-repo-2');
       initGitRepo(repoDir);
@@ -650,12 +679,12 @@ test.describe('Git diff panel', () => {
         { id: 'l1', name: 'Resize Repo', folder: repoDir },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.evaluate(() => localStorage.setItem('gitPanelWidth', '320'));
       await page.reload();
       await page.waitForLoadState('domcontentloaded');
+      await page.waitForFunction(() => Boolean((window as unknown as { electronAPI?: unknown }).electronAPI));
       await page.waitForTimeout(500);
 
       await page.locator('.editor-textarea').fill('test prompt');
@@ -694,13 +723,16 @@ test.describe('Git diff panel', () => {
       expect(newBox.width).toBeLessThan(300);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('git panel resize in opposite direction', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       const repoDir = path.join(testDir, 'resize-repo-3');
       initGitRepo(repoDir);
@@ -711,12 +743,12 @@ test.describe('Git diff panel', () => {
         { id: 'l1', name: 'Resize Repo', folder: repoDir },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.evaluate(() => localStorage.setItem('gitPanelWidth', '320'));
       await page.reload();
       await page.waitForLoadState('domcontentloaded');
+      await page.waitForFunction(() => Boolean((window as unknown as { electronAPI?: unknown }).electronAPI));
       await page.waitForTimeout(500);
 
       await page.locator('.editor-textarea').fill('test prompt');
@@ -755,13 +787,16 @@ test.describe('Git diff panel', () => {
       expect(newBox.width).toBeGreaterThan(330);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('git panel resize persists width in localStorage', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       const repoDir = path.join(testDir, 'resize-repo-4');
       initGitRepo(repoDir);
@@ -772,9 +807,8 @@ test.describe('Git diff panel', () => {
         { id: 'l1', name: 'Resize Repo', folder: repoDir },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.editor-textarea').fill('test prompt');
@@ -812,12 +846,15 @@ test.describe('Git diff panel', () => {
       expect(Number(savedWidth)).toBeCloseTo(newBox.width, -1);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
   test('git panel resize respects min width', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       const repoDir = path.join(testDir, 'resize-repo-5');
       initGitRepo(repoDir);
@@ -828,9 +865,8 @@ test.describe('Git diff panel', () => {
         { id: 'l1', name: 'Resize Repo', folder: repoDir },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.editor-textarea').fill('test prompt');
@@ -866,13 +902,16 @@ test.describe('Git diff panel', () => {
       expect(newBox.width).toBeGreaterThanOrEqual(180);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('git panel hides when switching to a tab with no launch', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       const repoDir = path.join(testDir, 'tab-switch-repo');
       initGitRepo(repoDir);
@@ -883,9 +922,8 @@ test.describe('Git diff panel', () => {
         { id: 'l1', name: 'My Repo', folder: repoDir },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.editor-textarea').fill('test prompt');
@@ -907,13 +945,16 @@ test.describe('Git diff panel', () => {
       await expect(page.locator('.git-panel')).toHaveCount(0);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('git panel shows again when switching back to launched tab', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       const repoDir = path.join(testDir, 'tab-switch-back-repo');
       initGitRepo(repoDir);
@@ -924,9 +965,8 @@ test.describe('Git diff panel', () => {
         { id: 'l1', name: 'My Repo', folder: repoDir },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.editor-textarea').fill('test prompt');
@@ -954,13 +994,16 @@ test.describe('Git diff panel', () => {
       await expect(page.locator('.git-panel-title')).toHaveText('Git Changes');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('git panel shows correct folder files per tab', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       const repoDir1 = path.join(testDir, 'per-tab-repo1');
       initGitRepo(repoDir1);
@@ -981,9 +1024,8 @@ test.describe('Git diff panel', () => {
         { id: 'l2', name: 'Repo 2', folder: repoDir2, shortcut: '2' },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       // Fill tab 1 and launch with repo1
@@ -1027,8 +1069,10 @@ test.describe('Git diff panel', () => {
       expect(paths2).toContain('main.ts');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 

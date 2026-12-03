@@ -1,10 +1,9 @@
-import { test, expect, _electron as electron } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
 import { selectOpenCodeProvider, removeTestDir } from './helpers';
-
-const MAIN_JS = path.join(__dirname, '..', 'dist-electron', 'main.js');
+import { launchTauriApp } from './tauriApp';
 
 function getTestDir(): string {
   const dir = path.join(os.tmpdir(), `pp-test-${crypto.randomUUID()}`);
@@ -24,6 +23,7 @@ function writeTestSettings(testDir: string, extra: Record<string, unknown> = {})
 test.describe('OpenCode fallback models with Go filter', () => {
   test('model picker renders error when getOpenCodeModels throws', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       writeTestSettings(testDir);
       fs.writeFileSync(path.join(testDir, 'launches.json'), JSON.stringify([
@@ -40,9 +40,8 @@ test.describe('OpenCode fallback models with Go filter', () => {
         'utf-8'
       );
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.activity-btn').first().click();
@@ -66,13 +65,16 @@ test.describe('OpenCode fallback models with Go filter', () => {
       console.log(`Error or no-models message visible: ${hasErrorOrNoModels}`);
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });
 
   test('selectedIdx updates when models finish loading asynchronously', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       writeTestSettings(testDir);
       fs.writeFileSync(path.join(testDir, 'launches.json'), JSON.stringify([
@@ -92,9 +94,8 @@ test.describe('OpenCode fallback models with Go filter', () => {
         'utf-8'
       );
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.activity-btn').first().click();
@@ -117,13 +118,16 @@ test.describe('OpenCode fallback models with Go filter', () => {
       expect(count).toBeGreaterThan(0);
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });
 
   test('model picker shows Zen models when Go filter is toggled off', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       writeTestSettings(testDir);
       fs.writeFileSync(path.join(testDir, 'launches.json'), JSON.stringify([
@@ -131,9 +135,8 @@ test.describe('OpenCode fallback models with Go filter', () => {
       ], null, 2));
       fs.writeFileSync(path.join(testDir, 'phrases.json'), '[]');
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.activity-btn').first().click();
@@ -169,13 +172,16 @@ test.describe('OpenCode fallback models with Go filter', () => {
       expect(bodyText).toContain('Claude');
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });
 
   test('model labels parse correctly for new models', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       writeTestSettings(testDir);
       fs.writeFileSync(path.join(testDir, 'launches.json'), JSON.stringify([
@@ -183,9 +189,8 @@ test.describe('OpenCode fallback models with Go filter', () => {
       ], null, 2));
       fs.writeFileSync(path.join(testDir, 'phrases.json'), '[]');
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.activity-btn').first().click();
@@ -217,13 +222,16 @@ test.describe('OpenCode fallback models with Go filter', () => {
       expect(freeCount).toBeGreaterThan(0);
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });
 
   test('cost indicators work for Go models', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       writeTestSettings(testDir);
       fs.writeFileSync(path.join(testDir, 'launches.json'), JSON.stringify([
@@ -231,9 +239,8 @@ test.describe('OpenCode fallback models with Go filter', () => {
       ], null, 2));
       fs.writeFileSync(path.join(testDir, 'phrases.json'), '[]');
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.evaluate(() => {
@@ -276,13 +283,16 @@ test.describe('OpenCode fallback models with Go filter', () => {
       expect(modelCount).toBeGreaterThan(0);
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });
 
   test('qwen3.7-max model label is parsed correctly', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       writeTestSettings(testDir);
       fs.writeFileSync(path.join(testDir, 'launches.json'), JSON.stringify([
@@ -301,9 +311,8 @@ test.describe('OpenCode fallback models with Go filter', () => {
         'utf-8',
       );
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.activity-btn').first().click();
@@ -326,13 +335,16 @@ test.describe('OpenCode fallback models with Go filter', () => {
       expect(count).toBeGreaterThanOrEqual(3);
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });
 
   test('qwen3.7-max receives cost indicator in Go mode', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       writeTestSettings(testDir);
       fs.writeFileSync(path.join(testDir, 'launches.json'), JSON.stringify([
@@ -340,9 +352,8 @@ test.describe('OpenCode fallback models with Go filter', () => {
       ], null, 2));
       fs.writeFileSync(path.join(testDir, 'phrases.json'), '[]');
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.evaluate(() => {
@@ -370,13 +381,16 @@ test.describe('OpenCode fallback models with Go filter', () => {
       expect(barsCount).toBeGreaterThanOrEqual(1);
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });
 
   test('model picker loads real models from opencode CLI', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       writeTestSettings(testDir);
       fs.writeFileSync(path.join(testDir, 'launches.json'), JSON.stringify([
@@ -384,9 +398,8 @@ test.describe('OpenCode fallback models with Go filter', () => {
       ], null, 2));
       fs.writeFileSync(path.join(testDir, 'phrases.json'), '[]');
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.activity-btn').first().click();
@@ -406,7 +419,9 @@ test.describe('OpenCode fallback models with Go filter', () => {
       expect(count).toBeGreaterThan(0);
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });

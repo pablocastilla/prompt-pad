@@ -1,10 +1,9 @@
-import { test, expect, _electron as electron } from '@playwright/test';
+import { test, expect, Page } from '@playwright/test';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
 import { removeTestDir } from './helpers';
-
-const MAIN_JS = path.join(__dirname, '..', 'dist-electron', 'main.js');
+import { launchTauriApp } from './tauriApp';
 
 function getTestDir(): string {
   const dir = path.join(os.tmpdir(), `pp-test-${crypto.randomUUID()}`);
@@ -65,7 +64,7 @@ function cleanupPromptDirs(testDir: string) {
   }
 }
 
-async function openProviderPicker(page: import('@playwright/test').Page) {
+async function openProviderPicker(page: Page) {
   await page.locator('.activity-btn').first().click();
   await page.waitForTimeout(200);
   await page.locator('.editor-textarea').fill('Refactor the launch scripts.');
@@ -77,14 +76,14 @@ async function openProviderPicker(page: import('@playwright/test').Page) {
 test.describe('Claude Code model picker and launch', () => {
   test('lists the current Claude aliases and launches the chosen model', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       saveLaunches(testDir);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       await openProviderPicker(page);
       await page.locator('.provider-picker-item[data-provider="claude-code"]').click();
@@ -117,7 +116,9 @@ test.describe('Claude Code model picker and launch', () => {
       expect(fs.readFileSync(meta.promptPath, 'utf-8')).toBe('Refactor the launch scripts.');
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       cleanupPromptDirs(testDir);
       removeTestDir(testDir);
     }
@@ -125,14 +126,14 @@ test.describe('Claude Code model picker and launch', () => {
 
   test('back button returns to the provider picker', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       saveLaunches(testDir);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       await openProviderPicker(page);
       await page.locator('.provider-picker-item[data-provider="claude-code"]').click();
@@ -143,7 +144,9 @@ test.describe('Claude Code model picker and launch', () => {
       expect(readLaunchCalls(testDir)).toHaveLength(0);
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       cleanupPromptDirs(testDir);
       removeTestDir(testDir);
     }
@@ -153,14 +156,14 @@ test.describe('Claude Code model picker and launch', () => {
 test.describe('OpenAI Codex model picker and launch', () => {
   test('default entry omits --model and keeps the current yolo flag', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       saveLaunches(testDir);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       await openProviderPicker(page);
       await page.locator('.provider-picker-item[data-provider="codex"]').click();
@@ -186,7 +189,9 @@ test.describe('OpenAI Codex model picker and launch', () => {
       expect(script).not.toContain("'exec'");
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       cleanupPromptDirs(testDir);
       removeTestDir(testDir);
     }
@@ -194,14 +199,14 @@ test.describe('OpenAI Codex model picker and launch', () => {
 
   test('Launches the selected Codex model through -m/--model', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       saveLaunches(testDir);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       await openProviderPicker(page);
       await page.locator('.provider-picker-item[data-provider="codex"]').click();
@@ -223,7 +228,9 @@ test.describe('OpenAI Codex model picker and launch', () => {
       expect(script).toContain("$codexArgs = @('--model', 'gpt-5.4', '--dangerously-bypass-approvals-and-sandbox'");
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       cleanupPromptDirs(testDir);
       removeTestDir(testDir);
     }

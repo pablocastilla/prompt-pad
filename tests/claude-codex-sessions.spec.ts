@@ -1,10 +1,9 @@
-import { test, expect, _electron as electron } from '@playwright/test';
+import { test, expect, Page } from '@playwright/test';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
 import { removeTestDir } from './helpers';
-
-const MAIN_JS = path.join(__dirname, '..', 'dist-electron', 'main.js');
+import { launchTauriApp } from './tauriApp';
 
 function getTestDir(): string {
   const dir = path.join(os.tmpdir(), `pp-test-${crypto.randomUUID()}`);
@@ -120,7 +119,7 @@ function writeCodexFixture(testDir: string, projectDir: string): string {
   return file;
 }
 
-async function openSessions(page: import('@playwright/test').Page) {
+async function openSessions(page: Page) {
   await page.locator('[data-tour-id="sessions"]').click();
   await expect(page.locator('.sessions-panel')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toBeEnabled();
@@ -129,6 +128,7 @@ async function openSessions(page: import('@playwright/test').Page) {
 test.describe('Claude Code and Codex sessions on the board', () => {
   test('reads both transcript stores and renders messages, tools and badges', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       const projectDir = path.join(testDir, 'project');
@@ -136,10 +136,9 @@ test.describe('Claude Code and Codex sessions on the board', () => {
       writeClaudeFixture(testDir, projectDir);
       writeCodexFixture(testDir, projectDir);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
       await openSessions(page);
 
       const claude = page.locator('[data-session-id="claude-session-1"]');
@@ -172,13 +171,16 @@ test.describe('Claude Code and Codex sessions on the board', () => {
       expect(settings.useOneDrive).toBe(false);
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });
 
   test('a new transcript line appears after Refresh', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       const projectDir = path.join(testDir, 'project');
@@ -186,10 +188,9 @@ test.describe('Claude Code and Codex sessions on the board', () => {
       const claudeFile = writeClaudeFixture(testDir, projectDir);
       writeCodexFixture(testDir, projectDir);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
       await openSessions(page);
 
       const claude = page.locator('[data-session-id="claude-session-1"]');
@@ -208,13 +209,16 @@ test.describe('Claude Code and Codex sessions on the board', () => {
       await expect(claude).toContainText('Follow-up answer arrived live.', { timeout: 10000 });
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });
 
   test('columns can be dismissed and restored', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       const projectDir = path.join(testDir, 'project');
@@ -222,10 +226,9 @@ test.describe('Claude Code and Codex sessions on the board', () => {
       writeClaudeFixture(testDir, projectDir);
       writeCodexFixture(testDir, projectDir);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
       await openSessions(page);
 
       const claude = page.locator('[data-session-id="claude-session-1"]');
@@ -239,7 +242,9 @@ test.describe('Claude Code and Codex sessions on the board', () => {
       await expect(page.locator('[data-session-id="claude-session-1"]')).toBeVisible({ timeout: 10000 });
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });

@@ -1,8 +1,8 @@
 # Prompt Pad
 
-**Version 3.25.0** - Antigravity sessions on the board now follow the CLI faithfully while it works. The `agy` CLI flips its execution status between `RUNNING` and `IDLE` every 30–60 seconds mid-session, so a live conversation could show up as **Finished** (with nothing else happening) while it was still running in the terminal — IDLE alone no longer finishes a column: fresh transcript activity keeps it **Working** for a 90-second grace window, and a step still marked `RUNNING` (a background task) or a tool call without its result keeps it **Working** for up to 30 minutes. The IDE store mirrors CLI conversation rows with an empty title, a stale status and no transcript of its own; both stores are now read and merged per conversation, so the store that actually owns the conversation data always wins and a mirror row can never shadow the live column with an empty, finished one. `PROMPT_PAD_ANTIGRAVITY_DB` may now list several stores separated by `;`, unreadable stores leave a deduplicated warning in the log instead of vanishing silently, and read-only isolation plus OneDrive bypass stay exactly as before.
+**Version 4.0.0** - Full migration from Electron to a native **Rust (Edition 2024, latest stable toolchain) + Tauri v2** shell powered by native WebView2 on Windows and WKWebView on macOS. Every backend subsystem — settings/phrase/launch storage, OneDrive sync, read-only SQLite session readers (`rusqlite`), OpenCode v1/v2 API client, Antigravity/Claude/Codex readers, Axum mobile sessions server, native clipboard/file dialogs, Git/PR queries, and GitHub Releases auto-updater — now runs in compiled Rust with a tiny installer and much lower memory footprint. Auto-updates remain seamlessly compatible with v3.x installations via `latest.yml` / `latest-mac.yml` and NSIS pre/post-install hooks that clean up legacy Electron v3 files automatically.
 
-A native desktop app (Electron + React) for writing, organising, and firing AI prompts at **OpenCode**, **GitHub Copilot**, **Claude Code**, **Codex** or **Antigravity** — without leaving your keyboard.
+A native desktop app (Tauri v2 + Rust + React) for writing, organising, and firing AI prompts at **OpenCode**, **GitHub Copilot**, **Claude Code**, **Codex** or **Antigravity** — without leaving your keyboard.
 
 ---
 
@@ -298,7 +298,7 @@ The Gaudy theme is best experienced live. It features:
 - **OpenCode 1 and 2**: the dashboard reads both session stores that OpenCode keeps in `opencode.db` — the legacy `session` table and the OpenCode 2 `session_v2` table — and merges sessions that exist in both so nothing is counted twice. Recent activity no longer disappears from the chart after upgrading to OpenCode 2.
 - **Local calendar days**: spend, tokens and sessions are grouped by your local date (not UTC), so a session started just after midnight counts on the right day and today's bar is always the last one.
 - **Missing database**: if no `opencode.db` is found, the tab explains it instead of showing an empty chart.
-- **Native Integration**: securely connects directly to your local `opencode.db` using `better-sqlite3` to ensure your data stays on your machine.
+- **Native Integration**: securely connects directly to your local `opencode.db` using Rust (`rusqlite` with bundled SQLite) to ensure your data stays on your machine.
 
 ### Help Overlay
 - **`?` button in the activity bar**: a pulsing help button sits right below the statistics button so newcomers can find it instantly.
@@ -342,23 +342,25 @@ Prompt Pad automatically keeps itself up to date:
 
 ```bash
 npm install
-npm run dev          # Vite dev server + Electron hot-reload
+npm run dev          # Vite dev server + Tauri native window (WebView2 / WKWebView)
 ```
 
 ## Build & package
 
 ```bash
-npm run build        # TypeScript compile + Vite bundle (no packaging)
-
-npm run dist:win     # Windows NSIS installer  (x64)
-npm run dist         # All platforms (Windows + macOS)
+npm run build:frontend  # TypeScript compile + Vite frontend bundle
+npm run build           # TypeScript + Vite bundle + Rust release binary
+npm run dist:win        # Windows NSIS installer (x64)
+npm run dist:mac        # macOS .dmg + .app bundle
+npm run dist            # Tauri bundle for current platform
 ```
 
 ### Tests
 
 ```bash
+npm run test:rust    # Rust unit tests (cargo test --manifest-path src-tauri/Cargo.toml)
 npm run build
-npm test             # Full Playwright/Electron suite
+npm test             # Playwright UI & integration suite
 npx playwright test tests/opencode-sessions.spec.ts
 npx playwright test tests/opencode-launch.spec.ts
 npx playwright test tests/sessions-render.spec.ts
@@ -367,7 +369,7 @@ npx playwright test tests/sessions-gaudy.spec.ts
 npx playwright test tests/session-sound.spec.ts
 ```
 
-Tests launch with `PROMPT_PAD_TEST_DIR` in temporary folders. App files and the Electron browser profile are isolated there, and OneDrive sync is bypassed even if enabled in test settings. OpenCode database discovery in test mode only reads `<test-dir>/opencode.db`, never the personal database. Session-board tests use real SQLite fixtures through Electron's native driver to cover streaming, WAL concurrency, completion/expiry, manual hiding/restart/restore, schema recovery, search, tab behavior, language and themes. The 30-minute boundary is verified with a controlled clock. Session-sound tests stub `AudioContext` to count chime notes and verify finish, error and question triggers, silence for pre-existing state, and the board/Settings toggles. No sound is emitted during tests. Statistics tests seed real OpenCode 1 and OpenCode 2 databases through Electron's native driver to assert that `session_v2` rows reach the dashboard, that sessions present in both tables are counted once, that v1-only and minimal older schemas still load, that day buckets follow the local calendar, and that a missing database shows the install hint. The suite also verifies tool executions surface their command and captured output (OpenCode 1 tool parts, OpenCode 2 `content` parts and Antigravity transcript results) on the desktop board and in the mobile API payload, with error output styled distinctly. A dedicated subagent suite seeds OpenCode 2 parent/child sessions and asserts that child columns render their text and tool calls (reasoning excluded), that the subagent agent name and write-back appear once in the parent, that the "Open sub-session" link focuses the child column, that `idle` markers resolve to finished/error with the 30-minute boundary, that the mobile API exposes `agent`/`parentId`/`childId`, and that older `session_v2` schemas without `agent`/`model` columns keep working. Interaction tests stub the OpenCode IPC surface to assert pending questions and permission requests render on the board and that answers/replies (including Allow always) reach their handlers, that a vertical wheel over the board scrolls it horizontally while a wheel inside a column does not, that the mobile page carries the selected theme and its accent colour, and that a message without an active session is rejected. Gaudy-session tests assert the kitsch board animations exist only in the gaudy theme (dark/cyberpunk/light stay sober), that gaudy toasts fire exactly once when a watched turn finishes or errors, and stay silent in other themes. The OpenCode 2 API suite runs a fake v2 server to verify the exact integration contract - `/api/session/:id/prompt` with `delivery: steer`, form fields mapped to the board's question UI and replied back as `{ answer: { key: value } }` (option values, not labels), permission replies as `{ decision }`, shared session creation with the selected model plus launch prompt delivery, skipped polling for completed sessions, the mobile `/api/sessions` payload and phone send path - and covers the v1 flat API as well. A second Electron suite points the real sessions board at the same fake v2 server (still inside a temporary test folder with OneDrive disabled) and asserts that composer messages, form answers and permission approvals reach the v2 endpoints. Shared-session launch scripts (`opencode --session <id>`) and the stale-model fallback are unit-tested too. Claude Code and Codex have their own suites: one unit-tests the generated Windows/macOS/Linux launch scripts (model flag, current permission/yolo flags, `exec`/`--print` modes, safe defaults and quote escaping) and the curated catalogs/normalization; the other drives the real provider and model pickers to assert that Claude aliases launch with `--model` + `bypassPermissions`, that Codex launches with `--model` + the current bypass flag (never `--full-auto`), that the Default rows omit `--model`, and that the prompt still reaches the CLI as a temp file with its content summary. A third suite seeds real Claude Code and Codex JSONL transcripts and asserts that both columns render titles, badges, messages, tool commands and outputs, that appended lines appear after Refresh, that columns can be dismissed and restored, and that the whole run stays inside a temp folder with OneDrive disabled. The Antigravity rendering suite seeds real `transcript.jsonl` steps and asserts that only `<USER_REQUEST>` text reaches the board (machine metadata never does), that the model comes from the transcript, that duplicated `Created At`/`Completed At` envelopes are gone and long results start folded, that reasoning is collapsed and shown before the tool call it explains, that subagent conversations appear as child columns linked from the parent, that the opening prompt survives a 500-step transcript window, and that the mobile page badges the source and folds results too. It also replays the live-CLI failure modes: a conversation whose row says `IDLE` mid-run stays **Working** while its transcript is seconds fresh or ends on a step still marked `RUNNING`, a truly finished conversation turns **Finished** once its activity goes quiet, and an IDE mirror row (empty title, stale status, marker-only cache) merges into — never shadows — the live CLI column, with fixture conversation databases backdated like Antigravity keeps them so file mtimes cannot fake fresh activity. Everything runs with `PROMPT_PAD_TEST_DIR` (and test-mode Antigravity discovery only reads the temp folder), so OneDrive and the user's real CLI history are never touched.
+Tests launch with `PROMPT_PAD_TEST_DIR` in temporary folders. App files, the WebView2 data directory (`<test-dir>/webview2-profile`), and session state are strictly isolated there, and OneDrive sync is always bypassed in test mode even if `useOneDrive: true` is present in test settings. OpenCode database discovery in test mode only reads `<test-dir>/opencode.db`, never the personal database. Rust unit tests (`npm run test:rust`) and Playwright tests cover SQLite v1/v2 & legacy schema compatibility, streaming, WAL concurrency, completion/expiry (with a controlled clock), manual hiding/restart/restore, search, tab behavior, language and themes, sound notifications, OpenCode v1/v2 API contracts, Antigravity IDE+CLI merging & 90s/RUNNING rules, Claude Code & Codex launch scripts and JSONL transcripts, OneDrive test isolation, and `latest.yml` SHA-512 update verification without ever touching OneDrive or real user CLI history.
 
 ### macOS installer
 The macOS build produces a `.dmg` installer for both Intel (`x64`) and Apple Silicon (`arm64`) Macs. Download the appropriate `.dmg` from GitHub Releases, open it, and drag Prompt Pad to your Applications folder.
@@ -403,11 +405,14 @@ When you enable OneDrive sync for the first time, existing local `phrases.json`,
 
 | Layer | Library / Tool | Version |
 |---|---|---|
-| Native shell | Electron | 39 |
+| Native shell | Tauri | 2 |
+| Backend language | Rust (latest stable) | Edition 2024 |
 | UI | React | 18 |
-| Language | TypeScript | 5 |
+| Frontend language | TypeScript | 5 |
 | State | Zustand | 5 |
-| Bundler | Vite (vite-plugin-electron) | 6 |
-| Packaging | electron-builder | 26 |
-| Auto-updates | electron-updater | 6 |
-| Package manager | npm | – |
+| Bundler | Vite | 6 |
+| SQLite | rusqlite (bundled) | 0.43 |
+| Mobile HTTP server | Axum | 0.8 |
+| Packaging | Tauri Bundler (NSIS / DMG) | 2 |
+| Auto-updates | GitHub Releases (`latest.yml` / `latest-mac.yml`) | v3.x compatible |
+| Package managers | npm + Cargo | – |

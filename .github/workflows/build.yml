@@ -16,35 +16,82 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri"
+
+      - name: Sync version from tag
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const version = process.env.TAG_NAME.replace(/^v/i, "");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            pkg.version = version;
+            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+            if (fs.existsSync("package-lock.json")) {
+              const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
+              lock.version = version;
+              if (lock.packages && lock.packages[""]) lock.packages[""].version = version;
+              fs.writeFileSync("package-lock.json", JSON.stringify(lock, null, 2) + "\n");
+            }
+            const tauriConf = JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8"));
+            tauriConf.version = version;
+            fs.writeFileSync("src-tauri/tauri.conf.json", JSON.stringify(tauriConf, null, 2) + "\n");
+            const cargo = fs.readFileSync("src-tauri/Cargo.toml", "utf8").replace(/^version\s*=\s*"[^"]*"/m, "version = \"" + version + "\"");
+            fs.writeFileSync("src-tauri/Cargo.toml", cargo);
+          '
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Set version from tag
-        if: startsWith(github.ref, 'refs/tags/')
-        run: npm version ${{ github.ref_name }} --no-git-tag-version --allow-same-version
-
       - name: Build & Package
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npm run build && npx electron-builder --win --publish never
+        run: npm run dist:win
+
+      - name: Prepare release assets & latest.yml
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const { execFileSync } = require("node:child_process");
+            const version = JSON.parse(fs.readFileSync("package.json", "utf8")).version;
+            const nsisDir = path.join("src-tauri", "target", "release", "bundle", "nsis");
+            const exeName = fs.readdirSync(nsisDir).find((f) => f.endsWith("-setup.exe") || f.endsWith(".exe"));
+            if (!exeName) throw new Error("No NSIS installer found in " + nsisDir);
+            fs.mkdirSync("release", { recursive: true });
+            const targetExe = path.join("release", "Prompt-Pad-Setup-" + version + ".exe");
+            fs.copyFileSync(path.join(nsisDir, exeName), targetExe);
+            execFileSync("node", [
+              "scripts/generate-update-yml.mjs",
+              "--version", version,
+              "--file", targetExe,
+              "--url-name", path.basename(targetExe),
+              "--out", path.join("release", "latest.yml"),
+            ], { stdio: "inherit" });
+          '
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: prompt-pad-windows
-          path: release/*.exe
+          path: |
+            release/Prompt-Pad-Setup-*.exe
+            release/latest.yml
 
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            release/*.exe
-            release/*.blockmap
-            release/latest*.yml
+            release/Prompt-Pad-Setup-*.exe
+            release/latest.yml
           generate_release_notes: true
 
   build-macos:
@@ -56,37 +103,83 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin,aarch64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri"
+
+      - name: Sync version from tag
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const version = process.env.TAG_NAME.replace(/^v/i, "");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            pkg.version = version;
+            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+            if (fs.existsSync("package-lock.json")) {
+              const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
+              lock.version = version;
+              if (lock.packages && lock.packages[""]) lock.packages[""].version = version;
+              fs.writeFileSync("package-lock.json", JSON.stringify(lock, null, 2) + "\n");
+            }
+            const tauriConf = JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8"));
+            tauriConf.version = version;
+            fs.writeFileSync("src-tauri/tauri.conf.json", JSON.stringify(tauriConf, null, 2) + "\n");
+            const cargo = fs.readFileSync("src-tauri/Cargo.toml", "utf8").replace(/^version\s*=\s*"[^"]*"/m, "version = \"" + version + "\"");
+            fs.writeFileSync("src-tauri/Cargo.toml", cargo);
+          '
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Set version from tag
-        if: startsWith(github.ref, 'refs/tags/')
-        run: npm version ${{ github.ref_name }} --no-git-tag-version --allow-same-version
-
       - name: Build & Package (Intel)
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npm run build && npx electron-builder --mac --x64 --publish never
-
-      - name: Upload artifact (Intel)
-        uses: actions/upload-artifact@v4
-        with:
-          name: prompt-pad-macos-intel
-          path: release/*.dmg
+        run: npx tauri build --bundles dmg,app --target x86_64-apple-darwin
 
       - name: Build & Package (Apple Silicon)
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npm run build && npx electron-builder --mac --arm64 --publish never
+        run: npx tauri build --bundles dmg,app --target aarch64-apple-darwin
 
-      - name: Upload artifact (Apple Silicon)
+      - name: Prepare release assets & latest-mac.yml
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          mkdir -p release
+
+          X64_DMG=$(find src-tauri/target/x86_64-apple-darwin/release/bundle/dmg -maxdepth 1 -name '*.dmg' | head -n 1)
+          ARM64_DMG=$(find src-tauri/target/aarch64-apple-darwin/release/bundle/dmg -maxdepth 1 -name '*.dmg' | head -n 1)
+          if [ -z "$X64_DMG" ] || [ -z "$ARM64_DMG" ]; then
+            echo "Missing expected .dmg bundles" >&2
+            exit 1
+          fi
+          cp "$X64_DMG" "release/Prompt-Pad-${VERSION}-x64.dmg"
+          cp "$ARM64_DMG" "release/Prompt-Pad-${VERSION}-arm64.dmg"
+
+          X64_APP="src-tauri/target/x86_64-apple-darwin/release/bundle/macos/Prompt-Pad.app"
+          ARM64_APP="src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Prompt-Pad.app"
+          ditto -c -k --sequesterRsrc --keepParent "$X64_APP" "release/Prompt-Pad-${VERSION}-x64-mac.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$ARM64_APP" "release/Prompt-Pad-${VERSION}-arm64-mac.zip"
+
+          node scripts/generate-update-yml.mjs \
+            --version "$VERSION" \
+            --file "release/Prompt-Pad-${VERSION}-arm64-mac.zip" \
+            --file "release/Prompt-Pad-${VERSION}-x64-mac.zip" \
+            --out "release/latest-mac.yml"
+
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: prompt-pad-macos-arm64
-          path: release/*.dmg
+          name: prompt-pad-macos
+          path: |
+            release/*.dmg
+            release/*.zip
+            release/latest-mac.yml
 
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
@@ -95,6 +188,5 @@ jobs:
           files: |
             release/*.dmg
             release/*.zip
-            release/*.blockmap
-            release/latest*.yml
+            release/latest-mac.yml
           generate_release_notes: true

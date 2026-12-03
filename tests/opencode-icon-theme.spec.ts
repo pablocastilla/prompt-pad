@@ -1,9 +1,9 @@
-import { test, expect, _electron as electron } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
-
-const MAIN_JS = path.join(__dirname, '..', 'dist-electron', 'main.js');
+import { removeTestDir } from './helpers';
+import { launchTauriApp } from './tauriApp';
 
 function getTestDir(): string {
   const dir = path.join(os.tmpdir(), `pp-test-${crypto.randomUUID()}`);
@@ -23,6 +23,7 @@ function writeTestSettings(testDir: string, extra: Record<string, unknown> = {})
 test.describe('OpenCode icon theme mapping', () => {
   test('uses the light-theme logo in light mode and dark-theme logo in dark mode', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
 
     try {
       writeTestSettings(testDir);
@@ -31,9 +32,8 @@ test.describe('OpenCode icon theme mapping', () => {
       ], null, 2));
       fs.writeFileSync(path.join(testDir, 'phrases.json'), '[]');
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(300);
 
       // Open Settings panel and select Light theme
@@ -71,8 +71,10 @@ test.describe('OpenCode icon theme mapping', () => {
       expect(darkThemeSrc).not.toBe(lightThemeSrc);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 });

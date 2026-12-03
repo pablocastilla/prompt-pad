@@ -5,7 +5,7 @@ import type {
   OpenCodeSession, OpenCodeSessionStatus, OpenCodeSessionsSnapshot,
   OpenCodeInteractions, OpenCodePermissionRequest, OpenCodeQuestionRequest,
 } from '../types';
-import { renderMarkdown } from '../../electron/markdown';
+import { renderMarkdown } from '../markdown';
 import './SessionsPanel.css';
 
 const statusKeys = {

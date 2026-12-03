@@ -1,12 +1,20 @@
-import { test, expect, _electron as electron } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
 import { execFileSync } from 'child_process';
+import { launchTauriApp } from './tauriApp';
+import { removeTestDir } from './helpers';
 
-const MAIN_JS = path.join(__dirname, '..', 'dist-electron', 'main.js');
 const RESOURCES_DIR = path.join(__dirname, '..', 'resources');
-const PACKAGED_WINDOWS_EXE = path.join(__dirname, '..', 'release', 'win-unpacked', 'Prompt-Pad.exe');
+const PACKAGED_WINDOWS_EXE = path.join(
+  __dirname,
+  '..',
+  'src-tauri',
+  'target',
+  'release',
+  'Prompt-Pad.exe',
+);
 
 interface WindowsVersionInfo {
   FileDescription: string;
@@ -22,17 +30,17 @@ function getTestDir(): string {
   return dir;
 }
 
-function launchWithTestDir(testDir: string) {
-  return electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-}
-
 function readWindowsVersionInfo(filePath: string): WindowsVersionInfo {
   const escapedPath = filePath.replace(/'/g, "''");
-  const output = execFileSync('powershell', [
-    '-NoProfile',
-    '-Command',
-    `(Get-Item '${escapedPath}').VersionInfo | Select-Object FileDescription, ProductName, OriginalFilename, InternalName, FileVersion | ConvertTo-Json -Compress`,
-  ], { encoding: 'utf-8' });
+  const output = execFileSync(
+    'powershell',
+    [
+      '-NoProfile',
+      '-Command',
+      `(Get-Item '${escapedPath}').VersionInfo | Select-Object FileDescription, ProductName, OriginalFilename, InternalName, FileVersion | ConvertTo-Json -Compress`,
+    ],
+    { encoding: 'utf-8' },
+  );
 
   return JSON.parse(output) as WindowsVersionInfo;
 }
@@ -53,8 +61,14 @@ test.describe('Window icon', () => {
   });
 
   test('packaged Windows executable is branded instead of Electron', () => {
-    test.skip(process.platform !== 'win32', 'Windows executable metadata is only available on Windows.');
-    test.skip(!fs.existsSync(PACKAGED_WINDOWS_EXE), 'Run npm run dist:win to generate the packaged executable.');
+    test.skip(
+      process.platform !== 'win32',
+      'Windows executable metadata is only available on Windows.',
+    );
+    test.skip(
+      !fs.existsSync(PACKAGED_WINDOWS_EXE),
+      'Run npm run build to generate the packaged executable.',
+    );
 
     const versionInfo = readWindowsVersionInfo(PACKAGED_WINDOWS_EXE);
 
@@ -62,28 +76,31 @@ test.describe('Window icon', () => {
     expect(versionInfo.FileDescription).toBe('Prompt-Pad');
     expect(versionInfo.OriginalFilename).toBe('Prompt-Pad.exe');
     expect(versionInfo.InternalName).toBe('Prompt-Pad');
-    expect(versionInfo.FileVersion).toBeTruthy();
+    expect(versionInfo.FileVersion).toMatch(/^4\.0\.0(\.0)?$/);
   });
 
   test('app window loads successfully', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
-      const app = await launchWithTestDir(testDir);
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       const title = await page.title();
       expect(title).toBeDefined();
 
       const version = await page.evaluate(async () => {
-        return (window as unknown as { electronAPI: { getAppVersion: () => Promise<string> } })
-          .electronAPI.getAppVersion();
+        return (
+          window as unknown as { electronAPI: { getAppVersion: () => Promise<string> } }
+        ).electronAPI.getAppVersion();
       });
-      expect(version).toBeTruthy();
+      expect(version).toBe('4.0.0');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 });

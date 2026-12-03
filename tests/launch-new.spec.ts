@@ -1,9 +1,9 @@
-import { test, expect, _electron as electron } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
-
-const MAIN_JS = path.join(__dirname, '..', 'dist-electron', 'main.js');
+import { removeTestDir } from './helpers';
+import { launchTauriApp } from './tauriApp';
 
 function getTestDir(): string {
   const dir = path.join(os.tmpdir(), `pp-test-${crypto.randomUUID()}`);
@@ -44,6 +44,7 @@ function readLaunchCalls(testDir: string): Array<{ tool: string; model: string; 
 test.describe('Launch Panel double-click', () => {
   test('double-click on launch item opens provider picker first', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       savePhrases(testDir, []);
@@ -51,9 +52,8 @@ test.describe('Launch Panel double-click', () => {
         { id: 'l1', name: 'My Project', folder: '/tmp/proj1' },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.activity-btn').first().click();
@@ -70,13 +70,16 @@ test.describe('Launch Panel double-click', () => {
       await expect(page.locator('.provider-picker-list')).toBeVisible();
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('single click selects launch but does not open model picker', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       savePhrases(testDir, []);
@@ -84,9 +87,8 @@ test.describe('Launch Panel double-click', () => {
         { id: 'l1', name: 'My Project', folder: '/tmp/proj1' },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.activity-btn').first().click();
@@ -100,13 +102,16 @@ test.describe('Launch Panel double-click', () => {
       await expect(launchItem).toHaveClass(/selected/);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('double-click does not trigger if editor is empty', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       savePhrases(testDir, []);
@@ -114,9 +119,8 @@ test.describe('Launch Panel double-click', () => {
         { id: 'l1', name: 'My Project', folder: '/tmp/proj1' },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.activity-btn').first().click();
@@ -132,13 +136,16 @@ test.describe('Launch Panel double-click', () => {
       await expect(page.locator('.model-picker-overlay')).not.toBeVisible();
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('double-click on second launch opens provider picker', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       savePhrases(testDir, []);
@@ -147,9 +154,8 @@ test.describe('Launch Panel double-click', () => {
         { id: 'l2', name: 'Project Beta', folder: '/tmp/beta' },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.activity-btn').first().click();
@@ -169,8 +175,10 @@ test.describe('Launch Panel double-click', () => {
       await expect(selectedIndicator).toHaveCount(1);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 });
@@ -178,14 +186,14 @@ test.describe('Launch Panel double-click', () => {
 test.describe('Launch configuration form', () => {
   test('add new launch config with only name and folder', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       savePhrases(testDir, []);
       saveLaunches(testDir, []);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.activity-btn').first().click();
@@ -218,21 +226,23 @@ test.describe('Launch configuration form', () => {
       expect(saved[0].model).toBeUndefined();
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('launch form does not include tool, yolo or mode fields', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       savePhrases(testDir, []);
       saveLaunches(testDir, []);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.activity-btn').first().click();
@@ -255,13 +265,16 @@ test.describe('Launch configuration form', () => {
       await expect(selects).toHaveCount(1);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('launch list item shows only name and folder, no tool chip', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       savePhrases(testDir, []);
@@ -269,9 +282,8 @@ test.describe('Launch configuration form', () => {
         { id: 'l1', name: 'Test Launch', folder: '/tmp/test' },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.activity-btn').first().click();
@@ -287,8 +299,10 @@ test.describe('Launch configuration form', () => {
       await expect(launchItem).not.toContainText('safe');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 });
@@ -296,6 +310,7 @@ test.describe('Launch configuration form', () => {
 test.describe('Provider picker navigation', () => {
   test('provider picker shows exactly 5 providers in opencode/copilot/claude-code/codex/antigravity order', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       savePhrases(testDir, []);
@@ -303,9 +318,8 @@ test.describe('Provider picker navigation', () => {
         { id: 'l1', name: 'Test', folder: '/tmp' },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.activity-btn').first().click();
@@ -336,13 +350,16 @@ test.describe('Provider picker navigation', () => {
       }
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('selecting OpenCode provider shows the model picker', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       savePhrases(testDir, []);
@@ -350,9 +367,8 @@ test.describe('Provider picker navigation', () => {
         { id: 'l1', name: 'Test', folder: '/tmp' },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       // Stub model fetching so this test does not require the real CLI
@@ -381,13 +397,16 @@ test.describe('Provider picker navigation', () => {
       await expect(page.locator('.model-picker-list')).toBeVisible();
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('back button returns to provider picker from model picker', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       savePhrases(testDir, []);
@@ -395,9 +414,8 @@ test.describe('Provider picker navigation', () => {
         { id: 'l1', name: 'Test', folder: '/tmp' },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.evaluate(() => {
@@ -427,13 +445,16 @@ test.describe('Provider picker navigation', () => {
       await expect(page.locator('.provider-picker-list')).toBeVisible();
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('numeric key 2 opens model picker for copilot (it has a model API)', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       savePhrases(testDir, []);
@@ -441,9 +462,8 @@ test.describe('Provider picker navigation', () => {
         { id: 'l1', name: 'Test', folder: '/tmp' },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.evaluate(() => {
@@ -473,13 +493,16 @@ test.describe('Provider picker navigation', () => {
       expect(calls).toHaveLength(0);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('numeric key 3 opens the Claude Code model picker and launches the default model', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       savePhrases(testDir, []);
@@ -487,9 +510,8 @@ test.describe('Provider picker navigation', () => {
         { id: 'l1', name: 'Test', folder: '/tmp' },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.editor-textarea').fill('test prompt');
@@ -513,13 +535,16 @@ test.describe('Provider picker navigation', () => {
       expect(calls[0].prompt).toBe('test prompt');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('numeric key 4 opens the Codex model picker and launches the default model', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       savePhrases(testDir, []);
@@ -527,9 +552,8 @@ test.describe('Provider picker navigation', () => {
         { id: 'l1', name: 'Test', folder: '/tmp' },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.editor-textarea').fill('test prompt');
@@ -551,13 +575,16 @@ test.describe('Provider picker navigation', () => {
       expect(calls[0].model).toBe('default');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('numeric key 5 opens model picker for antigravity (it has a model API)', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       savePhrases(testDir, []);
@@ -565,9 +592,8 @@ test.describe('Provider picker navigation', () => {
         { id: 'l1', name: 'Test', folder: '/tmp' },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.evaluate(() => {
@@ -596,13 +622,16 @@ test.describe('Provider picker navigation', () => {
       expect(calls).toHaveLength(0);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('numeric key 1 opens model picker for opencode (it has a model API)', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       savePhrases(testDir, []);
@@ -610,9 +639,8 @@ test.describe('Provider picker navigation', () => {
         { id: 'l1', name: 'Test', folder: '/tmp' },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.evaluate(() => {
@@ -641,13 +669,16 @@ test.describe('Provider picker navigation', () => {
       expect(calls).toHaveLength(0);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('numeric key 6 is ignored now that the OpenCode 2 option is gone', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       savePhrases(testDir, []);
@@ -655,9 +686,8 @@ test.describe('Provider picker navigation', () => {
         { id: 'l1', name: 'Test', folder: '/tmp' },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       // A stale getOpenCode2Models handler must never be reachable from the UI
@@ -687,13 +717,16 @@ test.describe('Provider picker navigation', () => {
       expect(calls).toHaveLength(0);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('arrow keys navigate provider selection, Enter activates it', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       savePhrases(testDir, []);
@@ -701,9 +734,8 @@ test.describe('Provider picker navigation', () => {
         { id: 'l1', name: 'Test', folder: '/tmp' },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.editor-textarea').fill('test prompt');
@@ -734,13 +766,16 @@ test.describe('Provider picker navigation', () => {
       expect(calls[0].tool).toBe('codex');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('Escape closes the provider picker without launching', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       savePhrases(testDir, []);
@@ -748,9 +783,8 @@ test.describe('Provider picker navigation', () => {
         { id: 'l1', name: 'Test', folder: '/tmp' },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
       await page.waitForTimeout(500);
 
       await page.locator('.editor-textarea').fill('test prompt');
@@ -768,8 +802,10 @@ test.describe('Provider picker navigation', () => {
       expect(calls).toHaveLength(0);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 });

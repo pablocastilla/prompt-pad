@@ -1,9 +1,9 @@
-import { test, expect, _electron as electron } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
-
-const MAIN_JS = path.join(__dirname, '..', 'dist-electron', 'main.js');
+import { removeTestDir } from './helpers';
+import { launchTauriApp, type TauriAppInstance } from './tauriApp';
 
 function getTestDir(): string {
   const dir = path.join(os.tmpdir(), `pp-test-${crypto.randomUUID()}`);
@@ -34,6 +34,7 @@ function saveSettings(testDir: string) {
 test.describe('Tab persistence after launch', () => {
   test('tab is not closed after launching a prompt', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       saveSettings(testDir);
       saveLaunches(testDir, [
@@ -41,18 +42,12 @@ test.describe('Tab persistence after launch', () => {
       ]);
       savePhrases(testDir, []);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       await page.evaluate(() => {
-        const api = (window as unknown as {
-          electronAPI: {
-            executeLaunch: (config: unknown) => Promise<boolean>;
-          };
-        }).electronAPI;
-        api.executeLaunch = async () => true;
+        window.electronAPI.executeLaunch = async () => true;
       });
 
       const editor = page.locator('.editor-textarea');
@@ -63,20 +58,7 @@ test.describe('Tab persistence after launch', () => {
       await expect(tabsBefore).toHaveCount(1);
 
       const launchResult = await page.evaluate(async () => {
-        const api = (window as unknown as {
-          electronAPI: {
-            executeLaunch: (config: {
-              tool: 'opencode';
-              model: string;
-              folder: string;
-              yolo: boolean;
-              prompt: string;
-              mode: 'interactive';
-            }) => Promise<boolean>;
-          };
-        }).electronAPI;
-
-        return api.executeLaunch({
+        return window.electronAPI.executeLaunch({
           tool: 'opencode',
           model: 'opencode/minimax-m2.5-free',
           folder: '/tmp/a',
@@ -92,14 +74,17 @@ test.describe('Tab persistence after launch', () => {
       await expect(editor).toContainText('test prompt content');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('tab with multiple tabs is preserved after launch', async () => {
     test.slow();
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       saveSettings(testDir);
       saveLaunches(testDir, [
@@ -107,18 +92,12 @@ test.describe('Tab persistence after launch', () => {
       ]);
       savePhrases(testDir, []);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       await page.evaluate(() => {
-        const api = (window as unknown as {
-          electronAPI: {
-            executeLaunch: (config: unknown) => Promise<boolean>;
-          };
-        }).electronAPI;
-        api.executeLaunch = async () => true;
+        window.electronAPI.executeLaunch = async () => true;
       });
 
       const editor = page.locator('.editor-textarea');
@@ -158,8 +137,10 @@ test.describe('Tab persistence after launch', () => {
       await expect(secondEditor).toContainText('second tab content');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 });

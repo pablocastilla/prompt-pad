@@ -1,10 +1,10 @@
-import { test, expect, _electron as electron, ElectronApplication } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
 import { removeTestDir } from './helpers';
-
-const MAIN_JS = path.join(__dirname, '..', 'dist-electron', 'main.js');
+import { execSql } from './sqliteHelper';
+import { launchTauriApp, type TauriAppInstance } from './tauriApp';
 
 function getTestDir(): string {
   const dir = path.join(os.tmpdir(), `pp-test-${crypto.randomUUID()}`);
@@ -15,27 +15,21 @@ function getTestDir(): string {
 // Seed a real OpenCode 2 database so the dashboard has something to draw: the
 // panel now tells the user when no database exists instead of showing an empty
 // chart, so tests that assert chart content need real rows.
-async function seedStatsDb(app: ElectronApplication, testDir: string) {
-  await app.evaluate(({}, dbPath) => {
-    const require = process.getBuiltinModule('module').createRequire(process.cwd() + '/package.json');
-    const Database = require('better-sqlite3');
-    const db = new Database(dbPath);
-    try {
-      db.exec(`
-        CREATE TABLE IF NOT EXISTS session (id TEXT PRIMARY KEY, title TEXT, directory TEXT, parent_id TEXT,
-          cost REAL, tokens_input INTEGER, tokens_output INTEGER, model TEXT,
-          time_created INTEGER, time_updated INTEGER, time_archived INTEGER);
-        CREATE TABLE IF NOT EXISTS session_v2 (id TEXT PRIMARY KEY, title TEXT, directory TEXT, parent_id TEXT,
-          cost REAL, tokens_input INTEGER, tokens_output INTEGER, model TEXT,
-          time_created INTEGER, time_updated INTEGER, time_archived INTEGER);
-      `);
-      const now = Date.now();
-      db.prepare('INSERT INTO session_v2 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
-        'ses-stats', 'Stats fixture', 'C:\\work', null, 0.5, 1200, 300,
-        '{"id":"deepseek-v4.1-flash","providerID":"opencode-go"}', now, now, null,
-      );
-    } finally { db.close(); }
-  }, path.join(testDir, 'opencode.db'));
+function seedStatsDb(testDir: string) {
+  const dbPath = path.join(testDir, 'opencode.db');
+  execSql(dbPath, `
+    CREATE TABLE IF NOT EXISTS session (id TEXT PRIMARY KEY, title TEXT, directory TEXT, parent_id TEXT,
+      cost REAL, tokens_input INTEGER, tokens_output INTEGER, model TEXT,
+      time_created INTEGER, time_updated INTEGER, time_archived INTEGER);
+    CREATE TABLE IF NOT EXISTS session_v2 (id TEXT PRIMARY KEY, title TEXT, directory TEXT, parent_id TEXT,
+      cost REAL, tokens_input INTEGER, tokens_output INTEGER, model TEXT,
+      time_created INTEGER, time_updated INTEGER, time_archived INTEGER);
+  `);
+  const now = Date.now();
+  execSql(dbPath, 'INSERT INTO session_v2 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+    'ses-stats', 'Stats fixture', 'C:\\work', null, 0.5, 1200, 300,
+    '{"id":"deepseek-v4.1-flash","providerID":"opencode-go"}', now, now, null,
+  ]);
 }
 
 function cleanSession(testDir: string) {
@@ -55,13 +49,13 @@ function saveSettings(testDir: string) {
 test.describe('Statistics tab', () => {
   test('clicking statistics button opens stats tab with close button', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       saveSettings(testDir);
       cleanSession(testDir);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       // Click the statistics button (📊)
       await page.locator('.activity-btn', { hasText: '📊' }).click();
@@ -88,20 +82,22 @@ test.describe('Statistics tab', () => {
       await expect(page.locator('.tab')).toHaveCount(1);
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });
 
   test('opening stats tab twice reuses the same tab', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       saveSettings(testDir);
       cleanSession(testDir);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       // Open stats
       await page.locator('.activity-btn', { hasText: '📊' }).click();
@@ -122,21 +118,23 @@ test.describe('Statistics tab', () => {
       await expect(page.locator('.tab')).toHaveCount(3);
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });
 
   test('stats panel renders side-by-side cost and token bars', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       saveSettings(testDir);
       cleanSession(testDir);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
-      await seedStatsDb(app, testDir);
+      seedStatsDb(testDir);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       // Open stats
       await page.locator('.activity-btn', { hasText: '📊' }).click();
@@ -172,20 +170,22 @@ test.describe('Statistics tab', () => {
       expect(tokenBarBox!.height).toBeGreaterThan(0);
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });
 
   test('stats tab is active when stats button is clicked', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       saveSettings(testDir);
       cleanSession(testDir);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       // Open stats
       await page.locator('.activity-btn', { hasText: '📊' }).click();
@@ -196,21 +196,23 @@ test.describe('Statistics tab', () => {
       await expect(statsBtn).toHaveClass(/active/);
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });
 
   test('stats panel shows gh CLI hint', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       saveSettings(testDir);
       cleanSession(testDir);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
-      await seedStatsDb(app, testDir);
+      seedStatsDb(testDir);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       // Open stats
       await page.locator('.activity-btn', { hasText: '📊' }).click();
@@ -222,21 +224,23 @@ test.describe('Statistics tab', () => {
       await expect(hint).not.toBeEmpty();
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });
 
   test('pr bars are not rendered when gh CLI is unavailable', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       saveSettings(testDir);
       cleanSession(testDir);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
-      await seedStatsDb(app, testDir);
+      seedStatsDb(testDir);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       // Open stats
       await page.locator('.activity-btn', { hasText: '📊' }).click();
@@ -251,7 +255,9 @@ test.describe('Statistics tab', () => {
       await expect(source).not.toContainText('PR');
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });

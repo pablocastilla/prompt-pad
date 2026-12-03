@@ -354,6 +354,20 @@ export function Editor() {
     attachPaths(files.filter(f => f.path).map(f => ({ name: f.name, path: f.path!, size: f.size })));
   }, [attachPaths]);
 
+  useEffect(() => {
+    const onTauriDragOver = () => setIsFileDragOver(true);
+    const onTauriDragLeave = () => setIsFileDragOver(false);
+    const onTauriDrop = () => setIsFileDragOver(false);
+    window.addEventListener('prompt-pad:tauri-drag-over', onTauriDragOver);
+    window.addEventListener('prompt-pad:tauri-drag-leave', onTauriDragLeave);
+    window.addEventListener('prompt-pad:tauri-drop', onTauriDrop);
+    return () => {
+      window.removeEventListener('prompt-pad:tauri-drag-over', onTauriDragOver);
+      window.removeEventListener('prompt-pad:tauri-drag-leave', onTauriDragLeave);
+      window.removeEventListener('prompt-pad:tauri-drop', onTauriDrop);
+    };
+  }, []);
+
   const insertPlainTextAtSelection = useCallback((insertText: string, source: 'catalog' | 'shortcut' = 'shortcut') => {
     const editor = editorSurfaceRef.current;
     const tab = activeTabRef.current;
@@ -482,7 +496,6 @@ export function Editor() {
     const hasNativeImage = !hasFiles && !hasImages && window.electronAPI.clipboardHasImage();
     const pastedText = clipboardData?.getData('text/plain') ?? '';
 
-    if (!hasFiles && !hasImages && !hasNativeImage && !pastedText) return;
     event.preventDefault();
 
     if (pastedText && !hasFiles && !hasImages && !hasNativeImage) {

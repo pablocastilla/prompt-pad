@@ -1,9 +1,9 @@
-import { test, expect, _electron as electron } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
-
-const MAIN_JS = path.join(__dirname, '..', 'dist-electron', 'main.js');
+import { removeTestDir } from './helpers';
+import { launchTauriApp, type TauriAppInstance } from './tauriApp';
 
 function getTestDir(): string {
   const dir = path.join(os.tmpdir(), `pp-test-${crypto.randomUUID()}`);
@@ -22,6 +22,7 @@ function saveLaunches(testDir: string, launches: unknown[]) {
 test.describe('Custom Shortcuts', () => {
   test('launches display correct shortcut kbd labels', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       saveLaunches(testDir, [
         { id: 'l1', name: 'Project A', tool: 'opencode', model: 'opencode/minimax-m2.5-free', folder: '/tmp/a', yolo: true, mode: 'interactive', shortcut: '7' },
@@ -30,10 +31,9 @@ test.describe('Custom Shortcuts', () => {
       ]);
       savePhrases(testDir, []);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       await page.locator('.activity-btn').first().click();
       await page.waitForTimeout(200);
@@ -45,13 +45,16 @@ test.describe('Custom Shortcuts', () => {
       await expect(items.nth(2).locator('.launch-shortcut')).toHaveText('Ctrl+Shift+3');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('phrases display correct shortcut kbd labels', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       savePhrases(testDir, [
         { id: 'p1', name: 'Greeting', content: 'Hello', shortcut: '3' },
@@ -60,10 +63,9 @@ test.describe('Custom Shortcuts', () => {
       ]);
       saveLaunches(testDir, []);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       await page.locator('.activity-btn').nth(1).click();
       await page.waitForTimeout(200);
@@ -75,13 +77,16 @@ test.describe('Custom Shortcuts', () => {
       await expect(items.nth(2).locator('.phrase-shortcut')).toHaveText('Ctrl+6');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('phrase shortcut inserts content by assigned number', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       savePhrases(testDir, [
         { id: 'p1', name: 'Greeting', content: 'Hello from phrase', shortcut: '3' },
@@ -89,10 +94,9 @@ test.describe('Custom Shortcuts', () => {
       ]);
       saveLaunches(testDir, []);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       const editor = page.locator('.editor-textarea');
       await editor.click();
@@ -111,13 +115,16 @@ test.describe('Custom Shortcuts', () => {
       await expect(editor.locator('.phrase-text')).toContainText('Goodbye');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('launch shortcut opens model picker by assigned number', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       saveLaunches(testDir, [
         { id: 'l1', name: 'Project A', tool: 'opencode', model: 'opencode/minimax-m2.5-free', folder: '/tmp/a', yolo: true, mode: 'interactive', shortcut: '7' },
@@ -125,10 +132,9 @@ test.describe('Custom Shortcuts', () => {
       ]);
       savePhrases(testDir, []);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       await page.locator('.editor-textarea').fill('test prompt');
 
@@ -144,13 +150,16 @@ test.describe('Custom Shortcuts', () => {
       await expect(page.locator('.model-picker-overlay')).toBeVisible();
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('Ctrl+Shift launch shortcut does not trigger Ctrl phrase shortcut', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       savePhrases(testDir, [
         { id: 'p1', name: 'Phrase Nine', content: 'PHRASE-9', shortcut: '9' },
@@ -159,10 +168,9 @@ test.describe('Custom Shortcuts', () => {
         { id: 'l1', name: 'Launch Nine', tool: 'opencode', model: 'opencode/minimax-m2.5-free', folder: '/tmp/a', yolo: true, mode: 'interactive', shortcut: '9' },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       const editor = page.locator('.editor-textarea');
       await editor.fill('prompt-content');
@@ -171,33 +179,35 @@ test.describe('Custom Shortcuts', () => {
       await page.waitForTimeout(350);
 
       await expect(page.locator('.model-picker-overlay')).toBeVisible();
-        await expect(editor).toContainText('prompt-content');
+      await expect(editor).toContainText('prompt-content');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('inserting a phrase from catalog applies persistent phrase-text styling', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       savePhrases(testDir, [
         { id: 'p1', name: 'Greeting', content: 'Hello from catalog', shortcut: '1' },
       ]);
       saveLaunches(testDir, []);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       await page.locator('.activity-btn').nth(1).click();
       await page.waitForTimeout(200);
       await page.locator('.phrase-item').first().click();
 
       const editor = page.locator('.editor-textarea');
-        await expect(editor).toContainText('Hello from catalog');
+      await expect(editor).toContainText('Hello from catalog');
       const phraseSpan = editor.locator('.phrase-text');
       await expect(phraseSpan).toContainText('Hello from catalog');
 
@@ -205,13 +215,16 @@ test.describe('Custom Shortcuts', () => {
       await expect(phraseSpan).toContainText('Hello from catalog');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('unassigned shortcuts do nothing', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       savePhrases(testDir, [
         { id: 'p1', name: 'Greeting', content: 'Hello', shortcut: '3' },
@@ -220,38 +233,39 @@ test.describe('Custom Shortcuts', () => {
         { id: 'l1', name: 'Project A', tool: 'opencode', model: 'opencode/minimax-m2.5-free', folder: '/tmp/a', yolo: true, mode: 'interactive', shortcut: '7' },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       const editor = page.locator('.editor-textarea');
       await editor.fill('Existing content');
 
       await page.keyboard.press('Control+1');
       await page.waitForTimeout(200);
-        await expect(editor).toContainText('Existing content');
+      await expect(editor).toContainText('Existing content');
 
       await page.keyboard.press('Control+Shift+1');
       await page.waitForTimeout(200);
       await expect(page.locator('.model-picker-overlay')).not.toBeVisible();
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('add form includes shortcut selector', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       saveLaunches(testDir, []);
       savePhrases(testDir, []);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       // Open launches, click add (+ button is last in actions)
       await page.locator('.activity-btn').first().click();
@@ -275,13 +289,16 @@ test.describe('Custom Shortcuts', () => {
       await expect(phraseSelect).toBeVisible();
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('items without shortcuts get positional shortcuts on first load (migration)', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       // Old format: no shortcut field
       saveLaunches(testDir, [
@@ -294,14 +311,13 @@ test.describe('Custom Shortcuts', () => {
         { id: 'p2', name: 'Beta', content: 'B' },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       // Check migration persisted to file (poll to avoid race conditions under parallel run load)
-      let savedLaunches: any[] = [];
-      let savedPhrases: any[] = [];
+      let savedLaunches: Array<{ shortcut?: string }> = [];
+      let savedPhrases: Array<{ shortcut?: string }> = [];
       for (let i = 0; i < 30; i++) {
         savedLaunches = JSON.parse(fs.readFileSync(path.join(testDir, 'launches.json'), 'utf-8'));
         savedPhrases = JSON.parse(fs.readFileSync(path.join(testDir, 'phrases.json'), 'utf-8'));
@@ -333,23 +349,25 @@ test.describe('Custom Shortcuts', () => {
       await expect(page.locator('.model-picker-overlay')).toBeVisible();
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('can change shortcut via edit form and persist', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       savePhrases(testDir, [
         { id: 'p1', name: 'Test', content: 'Hello', shortcut: '3' },
       ]);
       saveLaunches(testDir, []);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       // Open phrases panel and click edit on the first phrase
       await page.locator('.activity-btn').nth(1).click();
@@ -386,21 +404,23 @@ test.describe('Custom Shortcuts', () => {
       await expect(page.locator('.editor-textarea')).toContainText('Hello');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('Enter key creates a single line break on first press', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       savePhrases(testDir, []);
       saveLaunches(testDir, []);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       const editor = page.locator('.editor-textarea');
       await editor.click();
@@ -415,23 +435,25 @@ test.describe('Custom Shortcuts', () => {
       expect(content).toContain('\n');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('Enter does not get phrase-text styling', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       savePhrases(testDir, [
         { id: 'p1', name: 'Greeting', content: 'Hello', shortcut: '1' },
       ]);
       saveLaunches(testDir, []);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       const editor = page.locator('.editor-textarea');
       await editor.click();
@@ -449,21 +471,23 @@ test.describe('Custom Shortcuts', () => {
       await expect(spans.first()).toContainText('Hello');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('Ctrl+Z undoes typing', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       savePhrases(testDir, []);
       saveLaunches(testDir, []);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       const editor = page.locator('.editor-textarea');
       await editor.click();
@@ -476,21 +500,23 @@ test.describe('Custom Shortcuts', () => {
       await expect(editor).not.toContainText('hello');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('Ctrl+Y redoes after undo', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       savePhrases(testDir, []);
       saveLaunches(testDir, []);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       const editor = page.locator('.editor-textarea');
       await editor.click();
@@ -506,21 +532,23 @@ test.describe('Custom Shortcuts', () => {
       await expect(editor).toContainText('hello');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('Ctrl+Shift+Z redoes after undo', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       savePhrases(testDir, []);
       saveLaunches(testDir, []);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       const editor = page.locator('.editor-textarea');
       await editor.click();
@@ -536,21 +564,23 @@ test.describe('Custom Shortcuts', () => {
       await expect(editor).toContainText('hello');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('multiple undo steps work correctly', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       savePhrases(testDir, []);
       saveLaunches(testDir, []);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       const editor = page.locator('.editor-textarea');
       await editor.click();
@@ -577,23 +607,25 @@ test.describe('Custom Shortcuts', () => {
       await expect(editor).not.toContainText('a');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('undo after phrase insertion works', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       savePhrases(testDir, [
         { id: 'p1', name: 'Greeting', content: 'Hello', shortcut: '1' },
       ]);
       saveLaunches(testDir, []);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       const editor = page.locator('.editor-textarea');
       await editor.click();
@@ -606,8 +638,10 @@ test.describe('Custom Shortcuts', () => {
       await expect(editor).not.toContainText('Hello');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 });

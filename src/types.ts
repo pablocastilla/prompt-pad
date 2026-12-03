@@ -1,9 +1,77 @@
-import type { OpenCodeSessionsSnapshot, OpenCodeInteractions } from '../electron/sessionTypes';
-export type {
-  OpenCodeSession, OpenCodeSessionStatus, OpenCodeSessionsSnapshot,
-  OpenCodeInteractions, OpenCodeQuestionRequest, OpenCodeQuestionInfo, OpenCodeQuestionOption,
-  OpenCodePermissionRequest,
-} from '../electron/sessionTypes';
+// ── Session types (matching src-tauri/src/session_types.rs) ──
+export type OpenCodeSessionStatus = 'working' | 'waiting' | 'completed' | 'error' | 'unknown';
+
+export interface OpenCodeActivity {
+  id: string;
+  role: string;
+  type: 'text' | 'tool';
+  text: string;
+  tool?: string;
+  status?: string;
+  input?: string;
+  output?: string;
+  childId?: string;
+  reasoning?: string;
+}
+
+export interface OpenCodeQuestionOption {
+  label: string;
+  description: string;
+}
+
+export interface OpenCodeQuestionInfo {
+  question: string;
+  header: string;
+  options: OpenCodeQuestionOption[];
+  multiple?: boolean;
+  custom?: boolean;
+}
+
+export interface OpenCodeQuestionRequest {
+  id: string;
+  sessionID: string;
+  questions: OpenCodeQuestionInfo[];
+}
+
+export interface OpenCodePermissionRequest {
+  id: string;
+  sessionID: string;
+  permission: string;
+  patterns: string[];
+  metadata?: Record<string, unknown>;
+  always?: string[];
+}
+
+export interface OpenCodeInteractions {
+  permissions: OpenCodePermissionRequest[];
+  questions: OpenCodeQuestionRequest[];
+}
+
+export interface OpenCodeSession {
+  id: string;
+  turnId: string;
+  title: string;
+  directory: string;
+  parentId: string | null;
+  agent?: string;
+  model: string;
+  status: OpenCodeSessionStatus;
+  createdAt: number;
+  updatedAt: number;
+  completedAt: number | null;
+  expiresAt: number | null;
+  activity: OpenCodeActivity[];
+  source?: 'opencode' | 'antigravity' | 'claude-code' | 'codex';
+  permissions?: OpenCodePermissionRequest[];
+  questions?: OpenCodeQuestionRequest[];
+}
+
+export interface OpenCodeSessionsSnapshot {
+  dbPath: string | null;
+  sessions: OpenCodeSession[];
+  hiddenCount: number;
+  checkedAt: number;
+}
 
 // ── Phrase ──
 export interface Phrase {
@@ -424,8 +492,15 @@ export interface SessionData {
   activeTabId: string;
 }
 
+export interface PromptPadTestBridge {
+  setTestClockMs: (ms: number | null) => Promise<void>;
+}
+
 declare global {
   interface Window {
     electronAPI: ElectronAPI;
+    __TAURI_INTERNALS__?: unknown;
+    __PROMPT_PAD_TEST__?: PromptPadTestBridge;
+    __TAURI_TEST__?: PromptPadTestBridge;
   }
 }

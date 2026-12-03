@@ -1,11 +1,9 @@
-import { test, expect, _electron as electron } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
-import { formatRemoteSessionsUrl } from '../electron/remoteServer';
 import { removeTestDir } from './helpers';
-
-const MAIN_JS = path.join(__dirname, '..', 'dist-electron', 'main.js');
+import { launchTauriApp, type TauriAppInstance } from './tauriApp';
 
 function getTestDir(): string {
   const dir = path.join(os.tmpdir(), `pp-remote-test-${crypto.randomUUID()}`);
@@ -13,54 +11,65 @@ function getTestDir(): string {
   return dir;
 }
 
-test.describe('formatRemoteSessionsUrl helper', () => {
-  const host = '192.168.1.50';
-  const port = 4127;
-  const key = 'a1b2c3d4';
+test.describe('Remote sessions URL formatting (Rust Tauri binary)', () => {
+  test('formats local fallback and external URLs with active key and QR SVG', async () => {
+    const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
+    try {
+      fs.writeFileSync(path.join(testDir, 'settings.json'), JSON.stringify({
+        theme: 'dark',
+        language: 'en',
+        useOneDrive: false,
+      }));
+      app = await launchTauriApp(testDir);
+      const { port, key } = await app.page.evaluate(() => window.electronAPI.startRemoteSessions());
 
-  test('falls back to local host and port when baseUrl is empty or undefined', () => {
-    expect(formatRemoteSessionsUrl(undefined, host, port, key)).toBe('http://192.168.1.50:4127/?key=a1b2c3d4');
-    expect(formatRemoteSessionsUrl('', host, port, key)).toBe('http://192.168.1.50:4127/?key=a1b2c3d4');
-    expect(formatRemoteSessionsUrl('   ', host, port, key)).toBe('http://192.168.1.50:4127/?key=a1b2c3d4');
-    expect(formatRemoteSessionsUrl(null, host, port, key)).toBe('http://192.168.1.50:4127/?key=a1b2c3d4');
-  });
+      // Falls back to local host and port when externalUrl is empty or undefined
+      for (const emptyVal of [undefined, '', '   ']) {
+        const res = await app.page.evaluate((u) => window.electronAPI.getRemoteSessionsQr(u), emptyVal);
+        expect(res.url).toMatch(new RegExp(`^http://(\\d+\\.\\d+\\.\\d+\\.\\d+|127\\.0\\.0\\.1):${port}/\\?key=${key}$`));
+        expect(res.qr).toContain('<svg');
+      }
 
-  test('appends key to domain-only external URL', () => {
-    expect(formatRemoteSessionsUrl('https://sessions.example.com', host, port, key))
-      .toBe('https://sessions.example.com/?key=a1b2c3d4');
-  });
+      // Domain-only external URL
+      const domainRes = await app.page.evaluate(() => window.electronAPI.getRemoteSessionsQr('https://sessions.example.com'));
+      expect(domainRes.url).toBe(`https://sessions.example.com/?key=${key}`);
 
-  test('preserves port in external URL', () => {
-    expect(formatRemoteSessionsUrl('http://myserver.org:8443', host, port, key))
-      .toBe('http://myserver.org:8443/?key=a1b2c3d4');
-  });
+      // Preserves port in external URL
+      const portRes = await app.page.evaluate(() => window.electronAPI.getRemoteSessionsQr('http://myserver.org:8443'));
+      expect(portRes.url).toBe(`http://myserver.org:8443/?key=${key}`);
 
-  test('preserves trailing slash and paths in external URL', () => {
-    expect(formatRemoteSessionsUrl('https://example.com/sessions/', host, port, key))
-      .toBe('https://example.com/sessions/?key=a1b2c3d4');
-    expect(formatRemoteSessionsUrl('https://example.com/sessions', host, port, key))
-      .toBe('https://example.com/sessions?key=a1b2c3d4');
-  });
+      // Preserves trailing slash and paths
+      const slashRes = await app.page.evaluate(() => window.electronAPI.getRemoteSessionsQr('https://example.com/sessions/'));
+      expect(slashRes.url).toBe(`https://example.com/sessions/?key=${key}`);
+      const noSlashRes = await app.page.evaluate(() => window.electronAPI.getRemoteSessionsQr('https://example.com/sessions'));
+      expect(noSlashRes.url).toBe(`https://example.com/sessions?key=${key}`);
 
-  test('appends key properly when existing query params exist', () => {
-    expect(formatRemoteSessionsUrl('https://example.com/?tag=mobile', host, port, key))
-      .toBe('https://example.com/?tag=mobile&key=a1b2c3d4');
-  });
+      // Appends key when existing query params exist
+      const queryRes = await app.page.evaluate(() => window.electronAPI.getRemoteSessionsQr('https://example.com/?tag=mobile'));
+      expect(queryRes.url).toBe(`https://example.com/?tag=mobile&key=${key}`);
 
-  test('replaces existing key in URL with current active key', () => {
-    expect(formatRemoteSessionsUrl('https://example.com/?key=oldkey', host, port, key))
-      .toBe('https://example.com/?key=a1b2c3d4');
-  });
+      // Replaces existing key in URL with current active key
+      const replaceRes = await app.page.evaluate(() => window.electronAPI.getRemoteSessionsQr('https://example.com/?key=oldkey'));
+      expect(replaceRes.url).toBe(`https://example.com/?key=${key}`);
 
-  test('prepends http:// if protocol is omitted', () => {
-    expect(formatRemoteSessionsUrl('example.com:4127', host, port, key))
-      .toBe('http://example.com:4127/?key=a1b2c3d4');
+      // Prepends http:// if protocol is omitted
+      const noProtoRes = await app.page.evaluate(() => window.electronAPI.getRemoteSessionsQr('example.com:4127'));
+      expect(noProtoRes.url).toBe(`http://example.com:4127/?key=${key}`);
+
+      await app.close();
+      app = null;
+    } finally {
+      if (app) await app.close();
+      removeTestDir(testDir);
+    }
   });
 });
 
 test.describe('Remote sessions external URL Playwright integration', () => {
   test('uses external URL for QR and mobile URL display in Sessions panel', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       fs.writeFileSync(path.join(testDir, 'settings.json'), JSON.stringify({
         theme: 'dark',
@@ -69,9 +78,8 @@ test.describe('Remote sessions external URL Playwright integration', () => {
         remoteSessionsExternalUrl: 'https://mysessions.example.com:8080',
       }));
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       // Open Sessions tab via activity bar
       await page.locator('.activity-btn[data-tour-id="sessions"]').click();
@@ -130,13 +138,16 @@ test.describe('Remote sessions external URL Playwright integration', () => {
       await expect(card).toContainText(/Scan the QR with your phone \(same Wi-Fi\)/i);
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });
 
   test('OneDrive sync is never touched when configuring remote sessions external URL', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       fs.writeFileSync(path.join(testDir, 'settings.json'), JSON.stringify({
         theme: 'dark',
@@ -144,9 +155,8 @@ test.describe('Remote sessions external URL Playwright integration', () => {
         useOneDrive: false,
       }));
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       await page.locator('.activity-btn[data-tour-id="settings"]').click();
       await expect(page.locator('.settings-panel')).toBeVisible();
@@ -160,7 +170,9 @@ test.describe('Remote sessions external URL Playwright integration', () => {
       expect(savedSettings.remoteSessionsExternalUrl).toBe('https://tunnel.example.com');
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });

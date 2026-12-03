@@ -1,9 +1,9 @@
-import { test, expect, _electron as electron } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
-
-const MAIN_JS = path.join(__dirname, '..', 'dist-electron', 'main.js');
+import { removeTestDir } from './helpers';
+import { launchTauriApp } from './tauriApp';
 
 function getTestDir(): string {
   const dir = path.join(os.tmpdir(), `pp-test-${crypto.randomUUID()}`);
@@ -37,30 +37,19 @@ function readLaunchScripts(testDir: string): string[] {
   return files.map(f => fs.readFileSync(path.join(testDir, f), 'utf-8'));
 }
 
-async function cleanupTestDir(testDir: string) {
-  for (let attempt = 0; attempt < 10; attempt++) {
-    try {
-      fs.rmSync(testDir, { recursive: true, force: true });
-      return;
-    } catch {
-      await new Promise(r => setTimeout(r, 300));
-    }
-  }
-}
-
 test.describe('Launch with accented folder paths', () => {
   test('folder path with Spanish accents is preserved in launch call', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       saveLaunches(testDir, [
         { id: 'acc1', name: 'Proyecto con Tildes', folder: 'C:\\Users\\José\\Desktop\\solución\\visión' },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       await page.locator('.activity-btn').first().click();
       await page.waitForTimeout(200);
@@ -90,23 +79,25 @@ test.describe('Launch with accented folder paths', () => {
       expect(String(lastCall.prompt)).not.toContain('Ã');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('all special Spanish characters survive round-trip through launch call', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       saveLaunches(testDir, [
         { id: 'acc2', name: 'Prueba Ñandú', folder: 'C:\\Users\\MáximoPérez\\Documentos\\aplicación-niño\\cañón' },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       await page.locator('.activity-btn').first().click();
       await page.waitForTimeout(200);
@@ -135,23 +126,25 @@ test.describe('Launch with accented folder paths', () => {
       expect(String(lastCall.prompt)).not.toContain('Ã');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('prompt content with accents is preserved regardless of folder path', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       saveLaunches(testDir, [
         { id: 'acc3', name: 'Normal Folder', folder: 'C:\\projects\\normal' },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       await page.locator('.activity-btn').first().click();
       await page.waitForTimeout(200);
@@ -181,23 +174,25 @@ test.describe('Launch with accented folder paths', () => {
       expect(String(lastCall.prompt)).not.toContain('Ã');
 
       await app.close();
+      app = null;
     } finally {
-      await cleanupTestDir(testDir);
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('OpenCode launch preserves accents in prompt and scripts with UTF8 encoding', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
       saveLaunches(testDir, [
         { id: 'acc4', name: 'OpenCode con Tildes', folder: 'C:\\Users\\José\\proyectos\\solución' },
       ]);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       await page.locator('.activity-btn').first().click();
       await page.waitForTimeout(200);
@@ -238,9 +233,10 @@ test.describe('Launch with accented folder paths', () => {
       expect(lastScript).not.toContain('Ã');
 
       await app.close();
+      app = null;
     } finally {
-      await cleanupTestDir(testDir);
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 });
-

@@ -1,10 +1,9 @@
-import { test, expect, _electron as electron } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
-import { selectOpenCodeProvider } from './helpers';
-
-const MAIN_JS = path.join(__dirname, '..', 'dist-electron', 'main.js');
+import { selectOpenCodeProvider, removeTestDir } from './helpers';
+import { launchTauriApp } from './tauriApp';
 
 function getTestDir(): string {
   const dir = path.join(os.tmpdir(), `pp-test-${crypto.randomUUID()}`);
@@ -36,26 +35,15 @@ function writeTestSettings(testDir: string, extra: Record<string, unknown> = {})
   }, null, 2), 'utf-8');
 }
 
-async function cleanupTestDir(testDir: string) {
-  for (let attempt = 0; attempt < 10; attempt++) {
-    try {
-      fs.rmSync(testDir, { recursive: true, force: true });
-      return;
-    } catch {
-      await new Promise(r => setTimeout(r, 300));
-    }
-  }
-}
-
 test.describe('Model picker behavior', () => {
   test('OpenCode model picker supports scrolling long model lists', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       writeLaunches(testDir);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       await page.evaluate(() => {
         const api = (window as unknown as {
@@ -115,13 +103,16 @@ test.describe('Model picker behavior', () => {
       expect(scrolled).toBe(true);
 
       await app.close();
+      app = null;
     } finally {
-      await cleanupTestDir(testDir);
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('OpenCode model picker shows loading animation and newer fetched models', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       writeLaunches(testDir);
       fs.writeFileSync(
@@ -138,9 +129,8 @@ test.describe('Model picker behavior', () => {
         'utf-8'
       );
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       await page.locator('.activity-btn').first().click();
       await page.locator('.launch-list-item').first().click();
@@ -165,19 +155,21 @@ test.describe('Model picker behavior', () => {
       await expect(page.locator('.model-picker-item[data-model-index="0"]')).toBeVisible({ timeout: 5000 });
 
       await app.close();
+      app = null;
     } finally {
-      await cleanupTestDir(testDir);
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('OpenCode model picker shows Go models filter checkbox checked by default', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       writeLaunches(testDir);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       await page.evaluate(() => {
         const api = (window as unknown as {
@@ -211,19 +203,21 @@ test.describe('Model picker behavior', () => {
       await expect(page.locator('.model-picker-go-toggle').first().locator('input[type="checkbox"]')).toBeChecked();
 
       await app.close();
+      app = null;
     } finally {
-      await cleanupTestDir(testDir);
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('OpenCode model picker shows free models filter checkbox', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       writeLaunches(testDir);
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       await page.evaluate(() => {
         const api = (window as unknown as {
@@ -260,13 +254,16 @@ test.describe('Model picker behavior', () => {
       await expect(freeCheckbox.locator('input[type="checkbox"]')).not.toBeChecked();
 
       await app.close();
+      app = null;
     } finally {
-      await cleanupTestDir(testDir);
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('OpenCode model picker free filter shows only free models when enabled', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       writeLaunches(testDir);
       fs.writeFileSync(
@@ -280,9 +277,8 @@ test.describe('Model picker behavior', () => {
         'utf-8'
       );
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       await page.locator('.activity-btn').first().click();
       await page.locator('.launch-list-item').first().click();
@@ -319,13 +315,16 @@ test.describe('Model picker behavior', () => {
       await expect(modelItems.nth(1)).toContainText('Mimo V2.5 Free');
 
       await app.close();
+      app = null;
     } finally {
-      await cleanupTestDir(testDir);
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('OpenCode model picker hides Go filter when setting is disabled', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       writeLaunches(testDir);
 
@@ -338,9 +337,8 @@ test.describe('Model picker behavior', () => {
         },
       }, null, 2), 'utf-8');
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       await page.locator('.activity-btn').first().click();
       await page.locator('.launch-list-item').first().click();
@@ -354,13 +352,16 @@ test.describe('Model picker behavior', () => {
       await expect(page.locator('.model-picker-go-toggle').first().locator('input[type="checkbox"]')).not.toBeChecked();
 
       await app.close();
+      app = null;
     } finally {
-      await cleanupTestDir(testDir);
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('Model picker shows Go badge for opencode-go/ models and Zen badge for opencode/ models', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       writeLaunches(testDir);
 
@@ -375,9 +376,8 @@ test.describe('Model picker behavior', () => {
         'utf-8'
       );
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       await page.locator('.activity-btn').first().click();
       await page.locator('.launch-list-item').first().click();
@@ -419,13 +419,16 @@ test.describe('Model picker behavior', () => {
       }
 
       await app.close();
+      app = null;
     } finally {
-      await cleanupTestDir(testDir);
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('Tier badges have correct CSS classes and styling', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       writeLaunches(testDir);
 
@@ -438,9 +441,8 @@ test.describe('Model picker behavior', () => {
         'utf-8'
       );
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       await page.locator('.activity-btn').first().click();
       await page.locator('.launch-list-item').first().click();
@@ -476,13 +478,16 @@ test.describe('Model picker behavior', () => {
       expect(zenTextTransform).toBe('uppercase');
 
       await app.close();
+      app = null;
     } finally {
-      await cleanupTestDir(testDir);
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('Tier badges appear in pinned models section', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       writeLaunches(testDir);
 
@@ -504,9 +509,8 @@ test.describe('Model picker behavior', () => {
         },
       }, null, 2), 'utf-8');
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       await page.locator('.activity-btn').first().click();
       await page.locator('.launch-list-item').first().click();
@@ -535,13 +539,16 @@ test.describe('Model picker behavior', () => {
       }
 
       await app.close();
+      app = null;
     } finally {
-      await cleanupTestDir(testDir);
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('OpenCode model picker enables Go, Zen and NVIDIA tier checkboxes by default', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       writeLaunches(testDir);
 
@@ -555,9 +562,8 @@ test.describe('Model picker behavior', () => {
         'utf-8'
       );
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       await page.locator('.activity-btn').first().click();
       await page.locator('.launch-list-item').first().click();
@@ -581,13 +587,16 @@ test.describe('Model picker behavior', () => {
       expect(modelCount).toBe(3);
 
       await app.close();
+      app = null;
     } finally {
-      await cleanupTestDir(testDir);
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('OpenCode model picker shows NVIDIA badge with logo for nvidia/ models', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       writeLaunches(testDir);
 
@@ -601,9 +610,8 @@ test.describe('Model picker behavior', () => {
         'utf-8'
       );
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       await page.locator('.activity-btn').first().click();
       await page.locator('.launch-list-item').first().click();
@@ -633,13 +641,16 @@ test.describe('Model picker behavior', () => {
       expect(iconPath).toContain('M8.948 8.798');
 
       await app.close();
+      app = null;
     } finally {
-      await cleanupTestDir(testDir);
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('OpenCode model picker hides NVIDIA models when NVIDIA filter is unchecked', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       writeLaunches(testDir);
 
@@ -653,9 +664,8 @@ test.describe('Model picker behavior', () => {
         'utf-8'
       );
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       await page.locator('.activity-btn').first().click();
       await page.locator('.launch-list-item').first().click();
@@ -687,13 +697,16 @@ test.describe('Model picker behavior', () => {
       expect(zenCount).toBe(1);
 
       await app.close();
+      app = null;
     } finally {
-      await cleanupTestDir(testDir);
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('OpenCode model picker hides Zen models when Zen filter is unchecked', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       writeLaunches(testDir);
 
@@ -707,9 +720,8 @@ test.describe('Model picker behavior', () => {
         'utf-8'
       );
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       await page.locator('.activity-btn').first().click();
       await page.locator('.launch-list-item').first().click();
@@ -741,13 +753,16 @@ test.describe('Model picker behavior', () => {
       expect(nvidiaCount).toBe(1);
 
       await app.close();
+      app = null;
     } finally {
-      await cleanupTestDir(testDir);
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('NVIDIA tier badge is small and rendered as SVG icon only', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       writeLaunches(testDir);
 
@@ -759,9 +774,8 @@ test.describe('Model picker behavior', () => {
         'utf-8'
       );
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       await page.locator('.activity-btn').first().click();
       await page.locator('.launch-list-item').first().click();
@@ -787,13 +801,16 @@ test.describe('Model picker behavior', () => {
       expect(box!.height).toBeLessThanOrEqual(12);
 
       await app.close();
+      app = null;
     } finally {
-      await cleanupTestDir(testDir);
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('NVIDIA tier badge appears in pinned models section when a NVIDIA model is pinned', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       writeLaunches(testDir);
 
@@ -816,9 +833,8 @@ test.describe('Model picker behavior', () => {
         },
       }, null, 2), 'utf-8');
 
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       await page.locator('.activity-btn').first().click();
       await page.locator('.launch-list-item').first().click();
@@ -837,8 +853,10 @@ test.describe('Model picker behavior', () => {
       await expect(pinnedNvidiaBadge).toHaveCount(1);
 
       await app.close();
+      app = null;
     } finally {
-      await cleanupTestDir(testDir);
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 });

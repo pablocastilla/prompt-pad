@@ -1,10 +1,9 @@
-import { test, expect, _electron as electron } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
 import { removeTestDir } from './helpers';
-
-const MAIN_JS = path.join(__dirname, '..', 'dist-electron', 'main.js');
+import { launchTauriApp, type TauriAppInstance } from './tauriApp';
 
 function getTestDir(): string {
   const dir = path.join(os.tmpdir(), `pp-test-${crypto.randomUUID()}`);
@@ -20,11 +19,11 @@ function cleanSession(testDir: string) {
 test.describe('Tab context menu', () => {
   test('Right-click on tab opens context menu', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       cleanSession(testDir);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       // Add a second tab
       await page.locator('.tab-add').click();
@@ -44,18 +43,20 @@ test.describe('Tab context menu', () => {
       await expect(page.locator('.tab-context-item')).toHaveCount(5);
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });
 
   test('Close tabs to the left works', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       cleanSession(testDir);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       // Add multiple tabs
       await page.locator('.tab-add').click();
@@ -82,18 +83,20 @@ test.describe('Tab context menu', () => {
       await expect(page.locator('.tab')).toHaveCount(1);
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });
 
   test('Close tabs to the right works', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       cleanSession(testDir);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       // Add multiple tabs
       await page.locator('.tab-add').click();
@@ -119,18 +122,20 @@ test.describe('Tab context menu', () => {
       await expect(page.locator('.tab')).toHaveCount(1);
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });
 
   test('Close other tabs works', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       cleanSession(testDir);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       // Add multiple tabs
       await page.locator('.tab-add').click();
@@ -154,18 +159,20 @@ test.describe('Tab context menu', () => {
       await expect(page.locator('.tab')).toHaveCount(1);
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });
 
   test('Close all tabs works', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       cleanSession(testDir);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       // Add multiple tabs
       await page.locator('.tab-add').click();
@@ -189,18 +196,20 @@ test.describe('Tab context menu', () => {
       await expect(page.locator('.tab')).toHaveCount(1);
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });
 
   test('Context menu closes on Escape', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       cleanSession(testDir);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       // Add a second tab
       await page.locator('.tab-add').click();
@@ -220,18 +229,20 @@ test.describe('Tab context menu', () => {
       await expect(page.locator('.tab-context-menu')).not.toBeVisible();
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });
 
   test('Context menu closes on outside click', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       cleanSession(testDir);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       // Add a second tab
       await page.locator('.tab-add').click();
@@ -249,18 +260,20 @@ test.describe('Tab context menu', () => {
       await expect(page.locator('.tab-context-menu')).not.toBeVisible();
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });
 
   test('Disabled items are not clickable when no tabs to close', async () => {
     const testDir = getTestDir();
+    let app: TauriAppInstance | null = null;
     try {
       cleanSession(testDir);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       // Only one tab exists, right-click on it
       const onlyTab = page.locator('.tab').first();
@@ -279,7 +292,9 @@ test.describe('Tab context menu', () => {
       await expect(closeOthersBtn).toHaveClass(/disabled/);
 
       await app.close();
+      app = null;
     } finally {
+      if (app) await app.close();
       removeTestDir(testDir);
     }
   });

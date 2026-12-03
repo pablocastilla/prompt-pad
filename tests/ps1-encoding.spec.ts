@@ -2,12 +2,38 @@ import { test, expect } from '@playwright/test';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
-import { buildOpenCodeWinScript } from '../electron/launcherScripts';
+import { execFileSync } from 'child_process';
+import { removeTestDir } from './helpers';
+import { launchTauriApp, type TauriAppInstance } from './tauriApp';
 
 const TEST_SCRIPT_PREFIX = 'pp-encoding-test-';
 
 function getTempPath(filename: string): string {
   return path.join(os.tmpdir(), filename);
+}
+
+function runPS1AndGetOutput(psPath: string): string {
+  const outPath = psPath.replace(/\.ps1$/, '-out.txt');
+  const psCmd =
+    `$ErrorActionPreference = 'Stop'\n` +
+    `try { . '${psPath.replace(/'/g, "''")}' *>&1 | Out-File -LiteralPath '${outPath.replace(/'/g, "''")}' -Encoding UTF8 } ` +
+    `catch { $_.Exception.Message | Out-File -LiteralPath '${outPath.replace(/'/g, "''")}' -Encoding UTF8 }`;
+  const wrapperPath = psPath.replace(/\.ps1$/, '-wrap.ps1');
+  try {
+    fs.writeFileSync(wrapperPath, '\uFEFF' + psCmd, 'utf-8');
+    try {
+      execFileSync('powershell.exe', [
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', wrapperPath,
+      ], { timeout: 15000 });
+    } catch { /* PowerShell may exit non-zero on Set-Location errors */ }
+    if (fs.existsSync(outPath)) {
+      return fs.readFileSync(outPath, 'utf-8').trim();
+    }
+    return '';
+  } finally {
+    try { fs.unlinkSync(wrapperPath); } catch { /* ok */ }
+    try { fs.unlinkSync(outPath); } catch { /* ok */ }
+  }
 }
 
 test.describe('PS1 encoding with BOM', () => {
@@ -74,31 +100,6 @@ test.describe('PS1 encoding with BOM', () => {
       try { fs.unlinkSync(psPath); } catch { /* clean up */ }
     }
   });
-
-  function runPS1AndGetOutput(psPath: string): string {
-    const { execFileSync } = require('child_process');
-    const outPath = psPath.replace(/\.ps1$/, '-out.txt');
-    const psCmd =
-      `$ErrorActionPreference = 'Stop'\n` +
-      `try { . '${psPath.replace(/'/g, "''")}' *>&1 | Out-File -LiteralPath '${outPath.replace(/'/g, "''")}' -Encoding UTF8 } ` +
-      `catch { $_.Exception.Message | Out-File -LiteralPath '${outPath.replace(/'/g, "''")}' -Encoding UTF8 }`;
-    const wrapperPath = psPath.replace(/\.ps1$/, '-wrap.ps1');
-    try {
-      fs.writeFileSync(wrapperPath, '\uFEFF' + psCmd, 'utf-8');
-      try {
-        execFileSync('powershell.exe', [
-          '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', wrapperPath,
-        ], { timeout: 15000 });
-      } catch { /* PowerShell may exit non-zero on Set-Location errors */ }
-      if (fs.existsSync(outPath)) {
-        return fs.readFileSync(outPath, 'utf-8').trim();
-      }
-      return '';
-    } finally {
-      try { fs.unlinkSync(wrapperPath); } catch { /* ok */ }
-      try { fs.unlinkSync(outPath); } catch { /* ok */ }
-    }
-  }
 
   test('PS1 with BOM can be verified by PowerShell', async () => {
     if (process.platform !== 'win32') {
@@ -217,25 +218,47 @@ test.describe('PS1 encoding with BOM', () => {
     }
   });
 
-  test('buildOpenCodeWinScript formats OpenCode 2 launch arguments with preserved accents and temp model config', () => {
-    const script = buildOpenCodeWinScript({
-      cli: 'opencode',
-      workDir: 'C:\\test\\work',
-      model: 'opencode/minimax-m2.5-free',
-      message: 'Mira a ver qué ha pasado aquí y proponme una solución.',
-      yolo: false,
-      promptPath: 'C:\\test\\pp-prompt.txt',
-      launchTmpDir: 'C:\\test\\pp-launch',
-      serveAuthPath: 'C:\\test\\auth.json',
-      createPath: 'C:\\test\\pp-create.json',
-      sendPath: 'C:\\test\\pp-send.json',
-      title: 'Solución con tildes',
-    });
+  test('executeLaunch generates OpenCode PS1 script with preserved accents and temp model config', async () => {
+    const testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-ps1-tauri-'));
+    let app: TauriAppInstance | null = null;
+    const launchDirs: string[] = [];
+    try {
+      app = await launchTauriApp(testDir);
 
-    expect(script).toContain("$env:OPENCODE_CONFIG = 'C:\\test\\pp-launch\\pp-model.json'");
-    expect(script).toContain("$ocArgs = @('--standalone', '--prompt', 'Mira a ver qué ha pasado aquí y proponme una solución.')");
-    expect(script).toContain("& $opencodePath @ocArgs");
-    expect(script).toContain('Set-Location -LiteralPath \'C:\\test\\work\'');
+      const ok = await app.page.evaluate(() =>
+        window.electronAPI.executeLaunch({
+          tool: 'opencode2',
+          model: 'opencode/minimax-m2.5-free',
+          folder: 'C:\\test\\work\\solución',
+          yolo: false,
+          prompt: 'Mira a ver qué ha pasado aquí y proponme una solución.',
+          mode: 'interactive',
+        }),
+      );
+      expect(ok).toBe(true);
+
+      await app.close();
+      app = null;
+
+      const scriptFiles = fs.readdirSync(testDir).filter(f => f.startsWith('launch-script-') && f.endsWith('.ps1'));
+      expect(scriptFiles).toHaveLength(1);
+      const id = scriptFiles[0].replace(/^launch-script-/, '').replace(/\.ps1$/, '');
+      launchDirs.push(path.join(os.tmpdir(), `pp-launch-${id}`));
+
+      const script = fs.readFileSync(path.join(testDir, scriptFiles[0]), 'utf8');
+      expect(script).toContain("Set-Location -LiteralPath 'C:\\test\\work\\solución'");
+      expect(script).toContain('$env:OPENCODE_CONFIG =');
+      expect(script).toContain('pp-model.json');
+      expect(script).toContain('--standalone');
+      expect(script).toContain('--prompt');
+      expect(script).toContain('Mira a ver qué ha pasado aquí y proponme una solución.');
+      expect(script).toContain('& $opencodePath @ocArgs');
+      expect(script).not.toContain('Ã');
+    } finally {
+      if (app) await app.close();
+      for (const d of launchDirs) removeTestDir(d);
+      removeTestDir(testDir);
+    }
   });
 
   test('PowerShell 5.1 Get-Content with -Encoding UTF8 preserves Spanish tildes and avoids Mojibake', async () => {
@@ -284,4 +307,3 @@ test.describe('PS1 encoding with BOM', () => {
     }
   });
 });
-

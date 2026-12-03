@@ -1,9 +1,9 @@
-import { test, expect, _electron as electron } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
-
-const MAIN_JS = path.join(__dirname, '..', 'dist-electron', 'main.js');
+import { removeTestDir } from './helpers';
+import { launchTauriApp } from './tauriApp';
 
 function getTestDir(): string {
   const dir = path.join(os.tmpdir(), `pp-test-${crypto.randomUUID()}`);
@@ -40,11 +40,11 @@ function readLaunchCalls(testDir: string): Array<{
 test.describe('Default and free/cheap models feature', () => {
   test('electronAPI.getDefaultModels returns free or lowest cost default models', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       const defaults = await page.evaluate(async () => {
         const api = (window as unknown as {
@@ -63,18 +63,20 @@ test.describe('Default and free/cheap models feature', () => {
       expect(defaults.codex).toBe('default');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('launching without a specified model normalizes to free/lowest cost default model', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       saveTestSettings(testDir);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       // Test default normalization for each tool
       await page.evaluate(async () => {
@@ -161,22 +163,24 @@ test.describe('Default and free/cheap models feature', () => {
       expect(codexCall?.normalizedModel).toBe('default');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('OneDrive is never accessed or mutated during test runs', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       // Even if settings has useOneDrive: true, test mode overrides it
       saveTestSettings(testDir, { useOneDrive: true });
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       // Check detected settings
-      const settings = await page.evaluate(async () => {
+      await page.evaluate(async () => {
         const api = (window as unknown as {
           electronAPI: {
             loadSettings: () => Promise<{ useOneDrive?: boolean }>;
@@ -203,8 +207,10 @@ test.describe('Default and free/cheap models feature', () => {
       expect(saved.theme).toBe('dark');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 });

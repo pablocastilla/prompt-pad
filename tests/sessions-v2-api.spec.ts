@@ -1,10 +1,12 @@
-import { test as base, expect, _electron as electron, ElectronApplication, Page } from '@playwright/test';
+import { test as base, expect } from '@playwright/test';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
 import { startFakeOpenCode, type FakeOpenCodeServer, type FakeV2Form, type FakeV2Permission } from './fakeOpenCodeServer';
+import { removeTestDir } from './helpers';
+import { execSql, initOpenCodeSchema } from './sqliteHelper';
+import { launchTauriApp, type TauriAppInstance } from './tauriApp';
 
-const MAIN_JS = path.join(__dirname, '..', 'dist-electron', 'main.js');
 const SESSION_ID = 'ses_fake';
 
 const form: FakeV2Form = {
@@ -36,68 +38,54 @@ const permission: FakeV2Permission = {
 };
 
 /** Sessions sandbox pointed at a fake OpenCode 2 server (never OneDrive). */
-const test = base.extend<{ sandbox: { app: ElectronApplication; page: Page; dir: string; fake: FakeOpenCodeServer } }>({
+const test = base.extend<{ sandbox: { app: TauriAppInstance; page: TauriAppInstance['page']; dir: string; fake: FakeOpenCodeServer } }>({
   sandbox: async ({}, use) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-sessions-v2-api-'));
     fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({
       language: 'en', theme: 'dark', useOneDrive: false,
     }));
     const fake = await startFakeOpenCode({ flavor: 'v2', sessionID: SESSION_ID, forms: [form], permissions: [permission] });
-    const app = await electron.launch({
-      args: [MAIN_JS],
+    const app = await launchTauriApp(dir, {
       env: {
-        ...process.env,
-        PROMPT_PAD_TEST_DIR: dir,
         PROMPT_PAD_OPENCODE_TEST_API: fake.url,
         PROMPT_PAD_DISABLE_SERVICE_START: '1',
       },
     });
     try {
-      const page = await app.firstWindow();
-      await expect(page.locator('.editor-textarea')).toBeVisible();
-      await use({ app, page, dir, fake });
+      await expect(app.page.locator('.editor-textarea')).toBeVisible();
+      await use({ app, page: app.page, dir, fake });
     } finally {
       await app.close().catch(() => {});
       await fake.close().catch(() => {});
-      fs.rmSync(dir, { recursive: true, force: true });
+      removeTestDir(dir);
     }
   },
 });
 
-async function sql(app: ElectronApplication, dir: string, statement: string, parameters: unknown[] = []) {
-  await app.evaluate(({}, { dbPath, statement, parameters }) => {
-    const require = process.getBuiltinModule('module').createRequire(process.cwd() + '/package.json');
-    const Database = require('better-sqlite3');
-    const db = new Database(dbPath);
-    try {
-      if (parameters.length) db.prepare(statement).run(...parameters);
-      else db.exec(statement);
-    } finally { db.close(); }
-  }, { dbPath: path.join(dir, 'opencode.db'), statement, parameters });
+function sql(dir: string, statement: string, parameters: (string | number | null)[] = []) {
+  execSql(path.join(dir, 'opencode.db'), statement, parameters);
 }
 
-async function seedWorkingSession(app: ElectronApplication, dir: string) {
+function seedWorkingSession(dir: string) {
   const now = Date.now();
-  await sql(app, dir, `
-    PRAGMA journal_mode = WAL;
-    CREATE TABLE session (id TEXT PRIMARY KEY, title TEXT, directory TEXT, parent_id TEXT,
-      time_created INTEGER, time_updated INTEGER, time_archived INTEGER);
-    CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
-    CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
-    CREATE TABLE session_v2 (id TEXT PRIMARY KEY, slug TEXT, title TEXT, directory TEXT, parent_id TEXT,
+  initOpenCodeSchema(path.join(dir, 'opencode.db'));
+  sql(dir, `
+    CREATE TABLE IF NOT EXISTS session_v2 (id TEXT PRIMARY KEY, slug TEXT, title TEXT, directory TEXT, parent_id TEXT,
       agent TEXT, model TEXT, time_created INTEGER, time_updated INTEGER, time_idle INTEGER, time_archived INTEGER);
-    CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, data TEXT, time_created INTEGER, seq INTEGER);
+    CREATE TABLE IF NOT EXISTS session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, data TEXT, time_created INTEGER, seq INTEGER);
   `);
-  await sql(app, dir,
+  sql(
+    dir,
     'INSERT INTO session_v2 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     [SESSION_ID, 'fake-session', 'Live v2 session', 'C:\\projects\\v2', null, 'build',
       JSON.stringify({ providerID: 'opencode', id: 'deepseek-v4.1-flash-free' }),
-      now - 5_000, now, null, null]);
-  await sql(app, dir, 'INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?)', [
+      now - 5_000, now, null, null],
+  );
+  sql(dir, 'INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?)', [
     SESSION_ID + '-user', SESSION_ID, 'user', JSON.stringify({ text: 'Write the release notes' }),
     now - 4_000, 1,
   ]);
-  await sql(app, dir, 'INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?)', [
+  sql(dir, 'INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?)', [
     SESSION_ID + '-assistant', SESSION_ID, 'assistant', JSON.stringify({
       content: [{ type: 'text', text: 'Working on it.' }],
       model: { providerID: 'opencode', id: 'deepseek-v4.1-flash-free' },
@@ -106,14 +94,14 @@ async function seedWorkingSession(app: ElectronApplication, dir: string) {
   ]);
 }
 
-async function openBoard(page: Page) {
+async function openBoard(page: TauriAppInstance['page']) {
   await page.locator('[data-tour-id="sessions"]').click();
   await expect(page.locator('.sessions-panel')).toBeVisible();
 }
 
 test('the board sends and answers through the OpenCode 2 API', async ({ sandbox }) => {
-  const { app, page, dir, fake } = sandbox;
-  await seedWorkingSession(app, dir);
+  const { page, dir, fake } = sandbox;
+  seedWorkingSession(dir);
   await openBoard(page);
 
   const column = page.locator(`[data-session-id="${SESSION_ID}"]`);

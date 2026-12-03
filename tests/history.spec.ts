@@ -1,9 +1,9 @@
-import { test, expect, _electron as electron } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
-
-const MAIN_JS = path.join(__dirname, '..', 'dist-electron', 'main.js');
+import { removeTestDir } from './helpers';
+import { launchTauriApp } from './tauriApp';
 
 function getTestDir(): string {
   const dir = path.join(os.tmpdir(), `pp-test-${crypto.randomUUID()}`);
@@ -42,15 +42,15 @@ const SAMPLE_HISTORY = [
 test.describe('Launch History panel', () => {
   test('History button exists in activity bar', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       cleanSettings(testDir);
       savePhrases(testDir, []);
       saveLaunches(testDir, SAMPLE_LAUNCHES);
       saveHistory(testDir, SAMPLE_HISTORY);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       // History button is the 3rd activity button (index 2)
       const historyBtn = page.locator('.activity-btn').nth(2);
@@ -58,22 +58,24 @@ test.describe('Launch History panel', () => {
       await expect(historyBtn).toHaveAttribute('title', /Launch History|Historial/i);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('History panel opens and shows grouped entries', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       cleanSettings(testDir);
       savePhrases(testDir, []);
       saveLaunches(testDir, SAMPLE_LAUNCHES);
       saveHistory(testDir, SAMPLE_HISTORY);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       // Open history panel
       await page.locator('.activity-btn').nth(2).click();
@@ -88,22 +90,24 @@ test.describe('Launch History panel', () => {
       await expect(entries).toHaveCount(0);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('Clicking group header expands entries', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       cleanSettings(testDir);
       savePhrases(testDir, []);
       saveLaunches(testDir, SAMPLE_LAUNCHES);
       saveHistory(testDir, SAMPLE_HISTORY);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       // Open history panel
       await page.locator('.activity-btn').nth(2).click();
@@ -123,22 +127,24 @@ test.describe('Launch History panel', () => {
       await expect(entries).toHaveCount(0);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('Searching expands matching groups', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       cleanSettings(testDir);
       savePhrases(testDir, []);
       saveLaunches(testDir, SAMPLE_LAUNCHES);
       saveHistory(testDir, SAMPLE_HISTORY);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       // Open history panel
       await page.locator('.activity-btn').nth(2).click();
@@ -162,22 +168,24 @@ test.describe('Launch History panel', () => {
       await expect(entries).toHaveCount(0);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('Searching by tool name expands matching groups', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       cleanSettings(testDir);
       savePhrases(testDir, []);
       saveLaunches(testDir, SAMPLE_LAUNCHES);
       saveHistory(testDir, SAMPLE_HISTORY);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       // Open history panel
       await page.locator('.activity-btn').nth(2).click();
@@ -193,22 +201,24 @@ test.describe('Launch History panel', () => {
       await expect(entries).toHaveCount(1);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('Double-click on history entry opens new tab with content', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       cleanSettings(testDir);
       savePhrases(testDir, []);
       saveLaunches(testDir, SAMPLE_LAUNCHES);
       saveHistory(testDir, SAMPLE_HISTORY);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       // Open history panel
       await page.locator('.activity-btn').nth(2).click();
@@ -233,22 +243,24 @@ test.describe('Launch History panel', () => {
       expect(content).toContain('Refactor the auth module');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('Deleting a launcher removes its history entries', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       cleanSettings(testDir);
       savePhrases(testDir, []);
       saveLaunches(testDir, SAMPLE_LAUNCHES);
       saveHistory(testDir, SAMPLE_HISTORY);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       // Verify history file exists with 3 entries
       const historyPath = path.join(testDir, 'launch-history.json');
@@ -275,22 +287,24 @@ test.describe('Launch History panel', () => {
       expect(afterData[0].launchId).toBe('launch-2');
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('Empty history shows appropriate message', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
       cleanSettings(testDir);
       savePhrases(testDir, []);
       saveLaunches(testDir, SAMPLE_LAUNCHES);
       saveHistory(testDir, []);
-      const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(500);
+      app = await launchTauriApp(testDir);
+      const { page } = app;
+      await page.waitForTimeout(300);
 
       // Open history panel
       await page.locator('.activity-btn').nth(2).click();
@@ -302,8 +316,10 @@ test.describe('Launch History panel', () => {
       await expect(emptyMsg).toContainText(/No launches yet|Aún no hay/i);
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 });

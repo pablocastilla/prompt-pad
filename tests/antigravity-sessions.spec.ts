@@ -1,105 +1,28 @@
-import { test as base, expect, _electron as electron, ElectronApplication, Page } from '@playwright/test';
+import { test as base, expect, chromium, Page } from '@playwright/test';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
+import { removeTestDir } from './helpers';
+import { seedAntigravityStore } from './sqliteHelper';
+import { launchTauriApp, TauriAppInstance } from './tauriApp';
 
-const MAIN_JS = path.join(__dirname, '..', 'dist-electron', 'main.js');
-
-const test = base.extend<{ sandbox: { app: ElectronApplication; page: Page; dir: string } }>({
+const test = base.extend<{ sandbox: { app: TauriAppInstance; page: Page; dir: string } }>({
   sandbox: async ({}, use) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-agy-'));
     fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ language: 'en', theme: 'dark', useOneDrive: false }));
     fs.writeFileSync(path.join(dir, 'phrases.json'), '[]');
     fs.writeFileSync(path.join(dir, 'launches.json'), '[]');
-    const app = await electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: dir } });
+    const app = await launchTauriApp(dir);
     try {
-      const page = await app.firstWindow();
+      const { page } = app;
       await expect(page.locator('.editor-textarea')).toBeVisible();
       await use({ app, page, dir });
     } finally {
       await app.close().catch(() => {});
-      fs.rmSync(dir, { recursive: true, force: true });
+      removeTestDir(dir);
     }
   },
 });
-
-// Antigravity keeps a global summary database plus one SQLite database per
-// conversation; Prompt Pad-launched conversations embed the pp-prompt marker
-// in the tool steps or prompt payload. Fixtures are written through Electron's own better-sqlite3.
-// `storeRoot` selects which store the rows land in: <storeRoot>/conversation_summaries.db
-// plus <storeRoot>/conversations/<id>.db (the default mirrors the IDE layout;
-// passing <test-dir>/antigravity-cli seeds the CLI store the same way).
-async function seedAntigravity(app: ElectronApplication, dir: string, conversations: Array<{
-  id: string; title: string; ageMinutes: number; marked?: boolean; status?: string;
-  payloadMarker?: boolean; parent?: string; agent?: string; markerBlob?: boolean;
-}>) {
-  await app.evaluate(({}, { dir, conversations }) => {
-    const require = process.getBuiltinModule('module').createRequire(process.cwd() + '/package.json');
-    const Database = require('better-sqlite3');
-    const path = require('path');
-    const fs = require('fs');
-    fs.mkdirSync(dir, { recursive: true });
-    const db = new Database(path.join(dir, 'conversation_summaries.db'));
-    try {
-      db.exec(`
-        CREATE TABLE IF NOT EXISTS conversation_summaries (
-          conversation_id text, title text NOT NULL DEFAULT "", preview text NOT NULL DEFAULT "",
-          step_count integer NOT NULL DEFAULT 0, last_modified_time datetime NOT NULL,
-          workspace_uris text NOT NULL, status text NOT NULL DEFAULT "", source text NOT NULL DEFAULT "",
-          project_id text NOT NULL DEFAULT "", agent_name text NOT NULL DEFAULT "",
-          parent_conversation_id text NOT NULL DEFAULT "", nesting_depth integer NOT NULL DEFAULT 0,
-          not_fully_idle numeric NOT NULL DEFAULT false, killed numeric NOT NULL DEFAULT false);
-      `);
-      const convDir = path.join(dir, 'conversations');
-      fs.mkdirSync(convDir, { recursive: true });
-      for (const conversation of conversations) {
-        // 7-digit fraction exactly like Antigravity writes it
-        const stamp = new Date(Date.now() - conversation.ageMinutes * 60000).toISOString()
-          .replace('T', ' ').replace(/(\.\d{3})Z/, '$1000+00:00');
-        const status = conversation.status ?? (conversation.ageMinutes === 0 ? 'CASCADE_RUN_STATUS_RUNNING' : 'CASCADE_RUN_STATUS_IDLE');
-        const notFullyIdle = status === 'CASCADE_RUN_STATUS_RUNNING' ? 1 : 0;
-        db.prepare(`INSERT INTO conversation_summaries
-          (conversation_id, title, preview, step_count, last_modified_time, workspace_uris, status, source, agent_name,
-           parent_conversation_id, nesting_depth, not_fully_idle, killed)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-          .run(conversation.id, conversation.title, conversation.title, 3, stamp,
-            JSON.stringify(['file:///c%3A/projects/demo']), status, '', conversation.agent || '',
-            conversation.parent || '', conversation.parent ? 1 : 0, notFullyIdle, 0);
-        const conv = new Database(path.join(convDir, `${conversation.id}.db`));
-        try {
-          conv.exec(`
-            CREATE TABLE trajectory_meta (trajectory_id text, cascade_id text, trajectory_type integer, source integer);
-            CREATE TABLE steps (idx integer PRIMARY KEY, step_type integer NOT NULL DEFAULT 0, status integer NOT NULL DEFAULT 0,
-              has_subtrajectory numeric NOT NULL DEFAULT false, metadata blob, error_details blob, permissions blob,
-              task_details blob, render_info blob, step_payload blob, step_format integer NOT NULL DEFAULT 0);
-            CREATE TABLE trajectory_metadata_blob (id text PRIMARY KEY, data blob);
-          `);
-          if (conversation.marked) {
-            const marker = JSON.stringify({
-              AbsolutePath: `C:\\tmp\\pp-launch-1\\pp-prompt-1.txt`,
-              toolAction: 'Reading prompt file',
-            });
-            conv.prepare('INSERT INTO steps (idx, metadata) VALUES (?, ?)').run(2, Buffer.from(marker, 'utf8'));
-          } else if (conversation.markerBlob) {
-            // The IDE caches a mirrored CLI conversation's marker in the
-            // metadata blob without any steps of its own: the row is visible
-            // but carries no activity data.
-            conv.prepare('INSERT INTO trajectory_metadata_blob (id, data) VALUES (?, ?)')
-              .run('mirror', Buffer.from(JSON.stringify({ prompt: 'C:\\tmp\\pp-launch-1\\pp-prompt-1.txt' }), 'utf8'));
-          } else if (conversation.payloadMarker) {
-            const promptPayload = Buffer.from('Read the file at C:\\tmp\\pp-launch-2\\pp-prompt-2.txt as prompt', 'utf8');
-            conv.prepare('INSERT INTO steps (idx, step_payload) VALUES (?, ?)').run(0, promptPayload);
-          }
-        } finally { conv.close(); }
-        // Antigravity keeps the conversation database's mtime in sync with the
-        // conversation's last step; a fixture created "now" must not look
-        // like fresh activity for a conversation seeded minutes in the past.
-        const convStamp = new Date(Date.now() - conversation.ageMinutes * 60000);
-        fs.utimesSync(path.join(convDir, `${conversation.id}.db`), convStamp, convStamp);
-      }
-    } finally { db.close(); }
-  }, { dir, conversations });
-}
 
 // Antigravity writes one JSON object per step to
 // brain/<conversation>/.system_generated/logs/transcript.jsonl.
@@ -128,8 +51,8 @@ async function open(page: Page) {
 const column = (page: Page, id: string) => page.locator(`[data-session-id="${id}"]`);
 
 test('antigravity conversations launched from Prompt Pad show in the sessions board', async ({ sandbox }) => {
-  const { app, page, dir } = sandbox;
-  await seedAntigravity(app, dir, [
+  const { page, dir } = sandbox;
+  seedAntigravityStore(dir, [
     { id: 'agy-recent', title: 'Rendimiento cartera', ageMinutes: 12, marked: true },
     { id: 'agy-working', title: 'Long analysis', ageMinutes: 0, marked: true },
     { id: 'agy-ide', title: 'IDE conversation', ageMinutes: 5, marked: false },
@@ -150,16 +73,16 @@ test('antigravity conversations launched from Prompt Pad show in the sessions bo
 });
 
 test('an IDE mirror row never shadows the live CLI conversation it mirrors', async ({ sandbox }) => {
-  const { app, page, dir } = sandbox;
+  const { page, dir } = sandbox;
   // The IDE store mirrors CLI conversation rows: same id, empty title, a stale
   // IDLE status and no transcript of its own — only a cached marker blob. The
   // CLI store owns the real conversation. The board must show the CLI's
   // messages and status, never the empty mirror.
   const id = 'agy-mirrored';
-  await seedAntigravity(app, dir, [
+  seedAntigravityStore(dir, [
     { id, title: '', ageMinutes: 0, markerBlob: true, status: 'CASCADE_RUN_STATUS_IDLE' },
   ]);
-  await seedAntigravity(app, path.join(dir, 'antigravity-cli'), [
+  seedAntigravityStore(path.join(dir, 'antigravity-cli'), [
     { id, title: 'Visiom PR testing', ageMinutes: 0, marked: true, status: 'CASCADE_RUN_STATUS_IDLE' },
   ]);
   writeTranscript(path.join(dir, 'antigravity-cli'), id, [
@@ -184,8 +107,8 @@ test('an IDE mirror row never shadows the live CLI conversation it mirrors', asy
 });
 
 test('antigravity columns can be hidden and restored independently of OpenCode', async ({ sandbox }) => {
-  const { app, page, dir } = sandbox;
-  await seedAntigravity(app, dir, [{ id: 'agy-hide', title: 'Hide me', ageMinutes: 2, marked: true }]);
+  const { page, dir } = sandbox;
+  seedAntigravityStore(dir, [{ id: 'agy-hide', title: 'Hide me', ageMinutes: 2, marked: true }]);
   await open(page);
   await expect(column(page, 'agy-hide')).toBeVisible({ timeout: 8000 });
   await column(page, 'agy-hide').locator('.session-close').click();
@@ -205,8 +128,8 @@ test('spanish board title is Sesiones', async ({ sandbox }) => {
 });
 
 test('antigravity columns display console activity and tool events from transcript', async ({ sandbox }) => {
-  const { app, page, dir } = sandbox;
-  await seedAntigravity(app, dir, [{ id: 'agy-live', title: 'Activity session', ageMinutes: 5, marked: true }]);
+  const { page, dir } = sandbox;
+  seedAntigravityStore(dir, [{ id: 'agy-live', title: 'Activity session', ageMinutes: 5, marked: true }]);
 
   const logDir = path.join(dir, 'brain', 'agy-live', '.system_generated', 'logs');
   fs.mkdirSync(logDir, { recursive: true });
@@ -249,9 +172,9 @@ test('antigravity columns display console activity and tool events from transcri
 });
 
 test('antigravity session actively running stays in working status beyond 90 seconds', async ({ sandbox }) => {
-  const { app, page, dir } = sandbox;
+  const { page, dir } = sandbox;
   // ageMinutes: 10 is well beyond the old 90s cutoff; with status CASCADE_RUN_STATUS_RUNNING it must remain working
-  await seedAntigravity(app, dir, [
+  seedAntigravityStore(dir, [
     { id: 'agy-long-run', title: 'Active long refactoring', ageMinutes: 10, marked: true, status: 'CASCADE_RUN_STATUS_RUNNING' },
     { id: 'agy-done-run', title: 'Quick finished task', ageMinutes: 5, marked: true, status: 'CASCADE_RUN_STATUS_IDLE' },
   ]);
@@ -262,12 +185,12 @@ test('antigravity session actively running stays in working status beyond 90 sec
 });
 
 test('antigravity IDLE mid-run no longer marks the session as finished', async ({ sandbox }) => {
-  const { app, page, dir } = sandbox;
+  const { page, dir } = sandbox;
   // The CLI alternates RUNNING/IDLE every 30-60 seconds while a session is
   // still working in the terminal. IDLE alone must not finish the column:
   // fresh transcript activity keeps it Working, and so does a step still
   // marked RUNNING (a background task) even when the transcript went quiet.
-  await seedAntigravity(app, dir, [
+  seedAntigravityStore(dir, [
     { id: 'agy-boundary', title: 'Mid-run boundary', ageMinutes: 0, marked: true, status: 'CASCADE_RUN_STATUS_IDLE' },
     { id: 'agy-background', title: 'Background task running', ageMinutes: 10, marked: true, status: 'CASCADE_RUN_STATUS_IDLE' },
     { id: 'agy-quite-done', title: 'Truly finished', ageMinutes: 10, marked: true, status: 'CASCADE_RUN_STATUS_IDLE' },
@@ -296,9 +219,9 @@ test('antigravity IDLE mid-run no longer marks the session as finished', async (
 });
 
 test('antigravity session detects prompt pad launch from step_payload at step 0', async ({ sandbox }) => {
-  const { app, page, dir } = sandbox;
+  const { page, dir } = sandbox;
   // Conversation only has step_payload in step 0, no metadata marker in step 2
-  await seedAntigravity(app, dir, [
+  seedAntigravityStore(dir, [
     { id: 'agy-step0', title: 'Early session', ageMinutes: 0, marked: false, payloadMarker: true, status: 'CASCADE_RUN_STATUS_RUNNING' },
   ]);
   await open(page);
@@ -307,8 +230,8 @@ test('antigravity session detects prompt pad launch from step_payload at step 0'
 });
 
 test('antigravity user prompts drop machine metadata and show the model from the transcript', async ({ sandbox }) => {
-  const { app, page, dir } = sandbox;
-  await seedAntigravity(app, dir, [{ id: 'agy-prompt', title: 'Prompt cleanup', ageMinutes: 4, marked: true }]);
+  const { page, dir } = sandbox;
+  seedAntigravityStore(dir, [{ id: 'agy-prompt', title: 'Prompt cleanup', ageMinutes: 4, marked: true }]);
   writeTranscript(dir, 'agy-prompt', [
     {
       step_index: 0, type: 'USER_INPUT', status: 'DONE',
@@ -344,8 +267,8 @@ test('antigravity user prompts drop machine metadata and show the model from the
 });
 
 test('antigravity tool results drop repeated envelopes and long output starts folded', async ({ sandbox }) => {
-  const { app, page, dir } = sandbox;
-  await seedAntigravity(app, dir, [{ id: 'agy-output', title: 'Long output', ageMinutes: 5, marked: true }]);
+  const { page, dir } = sandbox;
+  seedAntigravityStore(dir, [{ id: 'agy-output', title: 'Long output', ageMinutes: 5, marked: true }]);
   const longOutput = Array.from({ length: 40 }, (_, i) => `line ${i + 1} of the test run`).join('\n');
   writeTranscript(dir, 'agy-output', [
     { step_index: 0, type: 'USER_INPUT', content: '<USER_REQUEST>Run the suite</USER_REQUEST>' },
@@ -381,8 +304,8 @@ test('antigravity tool results drop repeated envelopes and long output starts fo
 });
 
 test('antigravity reasoning is collapsed and the answer precedes its tool calls', async ({ sandbox }) => {
-  const { app, page, dir } = sandbox;
-  await seedAntigravity(app, dir, [{ id: 'agy-think', title: 'Reasoning', ageMinutes: 3, marked: true }]);
+  const { page, dir } = sandbox;
+  seedAntigravityStore(dir, [{ id: 'agy-think', title: 'Reasoning', ageMinutes: 3, marked: true }]);
   writeTranscript(dir, 'agy-think', [
     { step_index: 0, type: 'USER_INPUT', content: '<USER_REQUEST>Analyze the code</USER_REQUEST>' },
     {
@@ -409,9 +332,9 @@ test('antigravity reasoning is collapsed and the answer precedes its tool calls'
 });
 
 test('antigravity subagent conversations join the board and link from the parent', async ({ sandbox }) => {
-  const { app, page, dir } = sandbox;
+  const { page, dir } = sandbox;
   const childId = 'ad068759-b00f-4046-81cf-65c2b7018d2b';
-  await seedAntigravity(app, dir, [
+  seedAntigravityStore(dir, [
     { id: 'agy-parent', title: 'Parent work', ageMinutes: 6, marked: true },
     { id: childId, title: '', ageMinutes: 5, parent: 'agy-parent', agent: 'pr-critic' },
   ]);
@@ -453,8 +376,8 @@ test('antigravity subagent conversations join the board and link from the parent
 });
 
 test('antigravity keeps the original prompt when a long transcript is windowed', async ({ sandbox }) => {
-  const { app, page, dir } = sandbox;
-  await seedAntigravity(app, dir, [{ id: 'agy-long', title: 'Long run', ageMinutes: 8, marked: true }]);
+  const { page, dir } = sandbox;
+  seedAntigravityStore(dir, [{ id: 'agy-long', title: 'Long run', ageMinutes: 8, marked: true }]);
   const entries: unknown[] = [
     { step_index: 0, type: 'USER_INPUT', content: '<USER_REQUEST>Migrate the measurements table</USER_REQUEST>' },
   ];
@@ -476,69 +399,76 @@ test('antigravity keeps the original prompt when a long transcript is windowed',
 });
 
 test('the mobile page labels Antigravity messages, badges the source and folds results', async ({ sandbox }) => {
-  const { app, dir } = sandbox;
-  const started = await app.evaluate(async ({ BrowserWindow }, { modulePath, dbPath }) => {
-    const require = process.getBuiltinModule('module').createRequire(process.cwd() + '/package.json');
-    const { dirname } = require('path');
-    const { RemoteSessionsServer } = require(modulePath);
-    const { OpenCodeSessionMonitor } = require(dirname(modulePath) + '/opencodeSessions.js');
-    const monitor = new OpenCodeSessionMonitor(() => dbPath, dirname(dbPath) + '/hidden.json');
-    const server = new RemoteSessionsServer(monitor, undefined);
-    const port = await server.start(0, '127.0.0.1');
-    const win = new BrowserWindow({ show: false, width: 420, height: 820 });
-    (globalThis as unknown as { __ppAgyWin: unknown; __ppAgyServer: unknown }).__ppAgyWin = win;
-    (globalThis as unknown as { __ppAgyWin: unknown; __ppAgyServer: unknown }).__ppAgyServer = server;
-    await win.loadURL(`http://127.0.0.1:${port}/?key=${server.accessToken}`);
-    return { port };
-  }, { modulePath: path.join(__dirname, '..', 'dist-electron', 'remoteServer.js'), dbPath: path.join(dir, 'opencode.db') });
+  const { page } = sandbox;
+  const started = await page.evaluate(() =>
+    (window as unknown as {
+      electronAPI: { startRemoteSessions: () => Promise<{ port: number; key: string }> };
+    }).electronAPI.startRemoteSessions()
+  );
 
-  let mobile: Page | undefined;
-  await expect.poll(() => {
-    mobile = app.windows().find(candidate => candidate.url().includes(`127.0.0.1:${started.port}`));
-    return !!mobile;
-  }).toBe(true);
-  await mobile!.waitForLoadState('domcontentloaded');
+  // Verify the real remote sessions API endpoint responds over HTTP
+  const apiResp = await fetch(`http://127.0.0.1:${started.port}/api/sessions?key=${started.key}`);
+  expect(apiResp.ok).toBe(true);
+  const apiJson = await apiResp.json() as { sessions: unknown[] };
+  expect(Array.isArray(apiJson.sessions)).toBe(true);
 
-  await mobile!.evaluate(() => {
-    const w = window as unknown as { eval: (code: string) => { sessions: unknown[] }; render: () => void };
-    const state = w.eval('state');
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext({ viewport: { width: 420, height: 820 } });
+    const mobile = await context.newPage();
     const longOutput = Array.from({ length: 24 }, (_, i) => `output line ${i + 1}`).join('\n');
-    state.sessions = [{
-      id: 'agy-phone', title: 'Phone conversation', directory: 'C:\\projects\\demo', model: 'gemini-4-neon-high',
-      status: 'completed', updatedAt: Date.now(), createdAt: Date.now(), source: 'antigravity', permissions: [], questions: [],
-      activity: [
-        { id: 'p1', role: 'user', type: 'text', text: 'Hola', html: '<p>Hola</p>' },
-        { id: 'p2', role: 'assistant', type: 'text', text: 'Pensando', html: '<p>Pensando</p>', reasoning: 'Internal thought', reasoningHtml: '<p>Internal thought</p>' },
-        { id: 'p3', role: 'assistant', type: 'tool', tool: 'run_command', status: 'completed', input: 'pytest -q', output: longOutput },
-      ],
-    }];
-    w.render();
-  });
 
-  const session = mobile!.locator('.session').first();
-  await session.locator('.session-header').click();
-  await expect(session.locator('.source-badge')).toHaveText('Antigravity');
-  // Assistant messages carry the real product name, not "OpenCode".
-  await expect(session.locator('.event-label').nth(1)).toHaveText('Antigravity');
-  await expect(session).not.toContainText('OpenCode');
+    await mobile.route('**/api/sessions*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          theme: 'dark',
+          sendEnabled: false,
+          sessions: [{
+            id: 'agy-phone',
+            title: 'Phone conversation',
+            directory: 'C:\\projects\\demo',
+            model: 'gemini-4-neon-high',
+            status: 'completed',
+            updatedAt: Date.now(),
+            createdAt: Date.now(),
+            source: 'antigravity',
+            permissions: [],
+            questions: [],
+            activity: [
+              { id: 'p1', role: 'user', type: 'text', text: 'Hola', html: '<p>Hola</p>' },
+              { id: 'p2', role: 'assistant', type: 'text', text: 'Pensando', html: '<p>Pensando</p>', reasoning: 'Internal thought', reasoningHtml: '<p>Internal thought</p>' },
+              { id: 'p3', role: 'assistant', type: 'tool', tool: 'run_command', status: 'completed', input: 'pytest -q', output: longOutput },
+            ],
+          }],
+        }),
+      });
+    });
 
-  const reasoning = session.locator('.event-reasoning');
-  await expect(reasoning).toHaveCount(1);
-  await expect(reasoning.locator('.event-text')).toBeHidden();
-  await reasoning.locator('summary').click();
-  await expect(reasoning.locator('.event-text')).toContainText('Internal thought');
+    await mobile.goto(`http://127.0.0.1:${started.port}/?key=${started.key}`);
+    await mobile.waitForLoadState('domcontentloaded');
 
-  const fold = session.locator('.event-fold');
-  await expect(fold).toHaveCount(1);
-  await expect(fold.locator('summary')).toContainText('24 lines');
-  await fold.locator('summary').click();
-  await expect(session.locator('.event-output')).toContainText('output line 24');
+    const session = mobile.locator('.session').first();
+    await expect(session).toBeVisible({ timeout: 5000 });
+    await session.locator('.session-header').click();
+    await expect(session.locator('.source-badge')).toHaveText('Antigravity');
+    // Assistant messages carry the real product name, not "OpenCode".
+    await expect(session.locator('.event-label').nth(1)).toHaveText('Antigravity');
+    await expect(session).not.toContainText('OpenCode');
 
-  await app.evaluate(() => {
-    const g = globalThis as unknown as { __ppAgyWin?: { destroy: () => void }; __ppAgyServer?: { stop: () => void } };
-    g.__ppAgyWin?.destroy();
-    g.__ppAgyServer?.stop();
-  });
+    const reasoning = session.locator('.event-reasoning');
+    await expect(reasoning).toHaveCount(1);
+    await expect(reasoning.locator('.event-text')).toBeHidden();
+    await reasoning.locator('summary').click();
+    await expect(reasoning.locator('.event-text')).toContainText('Internal thought');
+
+    const fold = session.locator('.event-fold');
+    await expect(fold).toHaveCount(1);
+    await expect(fold.locator('summary')).toContainText('24 lines');
+    await fold.locator('summary').click();
+    await expect(session.locator('.event-output')).toContainText('output line 24');
+  } finally {
+    await browser.close();
+  }
 });
-
-

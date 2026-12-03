@@ -1,9 +1,10 @@
-import { test, expect, _electron as electron } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
+import { removeTestDir } from './helpers';
+import { launchTauriApp } from './tauriApp';
 
-const MAIN_JS = path.join(__dirname, '..', 'dist-electron', 'main.js');
 const RED_PIXEL_PNG_DATA_URL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVQI12P4z8AAAAMAAgH2Qh4cAAAAAElFTkSuQmCC';
 
 function getTestDir(): string {
@@ -12,37 +13,35 @@ function getTestDir(): string {
   return dir;
 }
 
-function launchWithTestDir(testDir: string) {
-  return electron.launch({ args: [MAIN_JS], env: { ...process.env, PROMPT_PAD_TEST_DIR: testDir } });
-}
-
 test.describe('File Attachment feature', () => {
   test('AttachedFilesBar drop zone is present in the editor', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
-      const app = await launchWithTestDir(testDir);
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       // The drop zone button should be visible
       const dropZone = page.locator('.attach-drop-zone');
       await expect(dropZone).toBeVisible();
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('getFileInfo IPC handler returns valid file metadata', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
+    const tmpFile = path.join(os.tmpdir(), `pp-test-attach-${crypto.randomUUID()}.txt`);
     try {
-      const tmpFile = path.join(os.tmpdir(), 'pp-test-attach.txt');
       fs.writeFileSync(tmpFile, 'Hello from attached file', 'utf-8');
 
-      const app = await launchWithTestDir(testDir);
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       // Call getFileInfo through the preload bridge (renderer context)
       const fileInfo = await page.evaluate(async (fp: string) => {
@@ -51,22 +50,24 @@ test.describe('File Attachment feature', () => {
       }, tmpFile);
 
       expect(fileInfo).not.toBeNull();
-      expect(fileInfo?.name).toBe('pp-test-attach.txt');
+      expect(fileInfo?.name).toBe(path.basename(tmpFile));
       expect(fileInfo?.size).toBeGreaterThan(0);
 
       await app.close();
-      fs.rmSync(tmpFile, { force: true });
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      fs.rmSync(tmpFile, { force: true });
+      removeTestDir(testDir);
     }
   });
 
   test('getFileInfo IPC handler returns metadata for existing files', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
-      const app = await launchWithTestDir(testDir);
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       // Test with the project package.json
       const pkgPath = path.join(__dirname, '..', 'package.json');
@@ -88,17 +89,19 @@ test.describe('File Attachment feature', () => {
       expect(missing).toBeNull();
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('Dragging files over textarea applies file-drag-over style', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
-      const app = await launchWithTestDir(testDir);
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       const textarea = page.locator('.editor-textarea');
       await expect(textarea).toBeVisible();
@@ -117,53 +120,58 @@ test.describe('File Attachment feature', () => {
       await expect(textarea).toHaveClass(/file-drag-over/, { timeout: 3000 });
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('AttachedFilesBar drop zone handles drop event', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
     try {
-      const app = await launchWithTestDir(testDir);
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       const bar = page.locator('.attached-files-bar');
       await expect(bar).toBeVisible();
 
       // Simulate drag-over on the bar
       await page.evaluate(() => {
-        const bar = document.querySelector('.attached-files-bar') as HTMLElement;
+        const barEl = document.querySelector('.attached-files-bar') as HTMLElement;
         const overEvt = new DragEvent('dragover', { bubbles: true, cancelable: true });
         Object.defineProperty(overEvt, 'dataTransfer', {
           value: { types: ['Files'], dropEffect: '', effectAllowed: 'all' },
         });
-        bar.dispatchEvent(overEvt);
+        barEl.dispatchEvent(overEvt);
       });
 
       await expect(bar).toHaveClass(/drag-over/, { timeout: 3000 });
 
       // Simulate dragleave
       await page.evaluate(() => {
-        const bar = document.querySelector('.attached-files-bar') as HTMLElement;
-        bar.dispatchEvent(new DragEvent('dragleave', { bubbles: true }));
+        const barEl = document.querySelector('.attached-files-bar') as HTMLElement;
+        barEl.dispatchEvent(new DragEvent('dragleave', { bubbles: true }));
       });
 
       await expect(bar).not.toHaveClass(/drag-over/, { timeout: 3000 });
 
       await app.close();
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      removeTestDir(testDir);
     }
   });
 
   test('saveBlob IPC handler saves bytes as a temp PNG file', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
+    let savedPath: string | undefined;
     try {
-      const app = await launchWithTestDir(testDir);
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       // Minimal 1×1 red PNG (89 bytes) – same bytes that Snipping Tool would produce
       const PNG_1x1 = [
@@ -182,20 +190,24 @@ test.describe('File Attachment feature', () => {
       expect(result?.name).toMatch(/^Pasted Image .+\.png$/);
       expect(result?.size).toBeGreaterThan(0);
       expect(result?.path).toMatch(/\.png$/);
+      savedPath = result?.path;
 
       await app.close();
-      if (result?.path) fs.rmSync(result.path, { force: true });
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      if (savedPath) fs.rmSync(savedPath, { force: true });
+      removeTestDir(testDir);
     }
   });
 
   test('Pasting image clipboard data shows an attached file chip', async () => {
     const testDir = getTestDir();
+    let app: Awaited<ReturnType<typeof launchTauriApp>> | null = null;
+    let chipPath: string | null = null;
     try {
-      const app = await launchWithTestDir(testDir);
-      const page = await app.firstWindow();
-      await page.waitForLoadState('domcontentloaded');
+      app = await launchTauriApp(testDir);
+      const { page } = app;
 
       const textarea = page.locator('.editor-textarea');
       await textarea.click();
@@ -227,12 +239,14 @@ test.describe('File Attachment feature', () => {
       await expect(chip).toBeVisible({ timeout: 5000 });
       await expect(chip).toContainText('Pasted Image');
 
-      const chipPath = await chip.getAttribute('title');
+      chipPath = await chip.getAttribute('title');
 
       await app.close();
-      if (chipPath) fs.rmSync(chipPath, { force: true });
+      app = null;
     } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      if (app) await app.close();
+      if (chipPath) fs.rmSync(chipPath, { force: true });
+      removeTestDir(testDir);
     }
   });
 });
