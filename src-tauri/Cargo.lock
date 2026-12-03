@@ -2724,7 +2724,7 @@ dependencies = [
 
 [[package]]
 name = "prompt-pad"
-version = "4.0.1"
+version = "4.0.2"
 dependencies = [
  "arboard",
  "axum",

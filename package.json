@@ -1,6 +1,6 @@
 {
   "name": "prompt-pad",
-  "version": "4.0.1",
+  "version": "4.0.2",
   "description": "A Notepad-like desktop app for creating and managing AI prompts",
   "scripts": {
     "dev": "tauri dev",

@@ -13,6 +13,7 @@ import { SessionsPanel } from './components/SessionsPanel';
 import { GitDiffPanel } from './components/GitDiffPanel';
 import { HelpOverlay } from './components/HelpOverlay';
 import { useSessionSound } from './sessionSound';
+import { applyThemeToDocument, dismissStartupSplash, normalizeTheme } from './theme';
 import { initPricingData, isDashboardTab } from './types';
 import type { LaunchConfig, Phrase, Settings, Tab } from './types';
 import './App.css';
@@ -55,99 +56,113 @@ export default function App() {
 
   // ── Initial load: settings, phrases, launches, session ──────────────
   useEffect(() => {
+    const showTimer = window.setTimeout(() => {
+      void window.electronAPI.showWindow?.().catch(() => {});
+    }, 0);
+
     (async () => {
-      const [loadedSettings, rawPhrases, rawLaunches, locale, session, launchHistory] = await Promise.all([
-        window.electronAPI.loadSettings(),
-        window.electronAPI.loadPhrases(),
-        window.electronAPI.loadLaunches(),
-        window.electronAPI.getLocale(),
-        window.electronAPI.loadSession(),
-        window.electronAPI.loadLaunchHistory(),
-      ]);
-      const s = {
-        ...{
-          theme: 'dark' as const,
-          language: 'auto' as const,
-          sessionSoundEnabled: true,
-          pinnedModels: { copilot: [], opencode: [] },
-          phraseShortcutModifier: 'ctrl' as const,
-          launchShortcutModifier: 'ctrl+shift' as const,
-          openVsCodeShortcutModifier: 'ctrl+alt+shift' as const,
-        },
-        ...loadedSettings,
-        pinnedModels: {
-          ...loadedSettings?.pinnedModels,
-          copilot: loadedSettings?.pinnedModels?.copilot ?? [],
-          opencode: loadedSettings?.pinnedModels?.opencode ?? [],
-        },
-      } as Settings;
+      try {
+        const [loadedSettings, rawPhrases, rawLaunches, locale, session, launchHistory] = await Promise.all([
+          window.electronAPI.loadSettings(),
+          window.electronAPI.loadPhrases(),
+          window.electronAPI.loadLaunches(),
+          window.electronAPI.getLocale(),
+          window.electronAPI.loadSession(),
+          window.electronAPI.loadLaunchHistory(),
+        ]);
+        const s = {
+          ...{
+            theme: 'dark' as const,
+            language: 'auto' as const,
+            sessionSoundEnabled: true,
+            pinnedModels: { copilot: [], opencode: [] },
+            phraseShortcutModifier: 'ctrl' as const,
+            launchShortcutModifier: 'ctrl+shift' as const,
+            openVsCodeShortcutModifier: 'ctrl+alt+shift' as const,
+          },
+          ...loadedSettings,
+          theme: normalizeTheme(loadedSettings?.theme),
+          pinnedModels: {
+            ...loadedSettings?.pinnedModels,
+            copilot: loadedSettings?.pinnedModels?.copilot ?? [],
+            opencode: loadedSettings?.pinnedModels?.opencode ?? [],
+          },
+        } as Settings;
 
-      // Migrate items without shortcuts (assign positional shortcuts 1-9, 0)
-      // Also migrate numeric shortcuts to strings for consistency
-      let migrated = false;
-      const phrases = rawPhrases.map((p, i) => {
-        let p2 = p;
-        if (typeof p2.shortcut === 'number') {
-          p2 = { ...p2, shortcut: String(p2.shortcut) };
-          migrated = true;
-        } else if (p2.shortcut === undefined && i < 10) {
-          p2 = { ...p2, shortcut: String(i === 9 ? 0 : i + 1) };
-          migrated = true;
+        // Migrate items without shortcuts (assign positional shortcuts 1-9, 0)
+        // Also migrate numeric shortcuts to strings for consistency
+        let migrated = false;
+        const phrases = rawPhrases.map((p, i) => {
+          let p2 = p;
+          if (typeof p2.shortcut === 'number') {
+            p2 = { ...p2, shortcut: String(p2.shortcut) };
+            migrated = true;
+          } else if (p2.shortcut === undefined && i < 10) {
+            p2 = { ...p2, shortcut: String(i === 9 ? 0 : i + 1) };
+            migrated = true;
+          }
+          return p2;
+        });
+        const launches = rawLaunches.map((l, i) => {
+          let l2 = l;
+          if (typeof l2.shortcut === 'number') {
+            l2 = { ...l2, shortcut: String(l2.shortcut) };
+            migrated = true;
+          } else if (l2.shortcut === undefined && i < 10) {
+            l2 = { ...l2, shortcut: String(i === 9 ? 0 : i + 1) };
+            migrated = true;
+          }
+          return l2;
+        });
+        if (migrated) {
+          window.electronAPI.savePhrases(phrases);
+          window.electronAPI.saveLaunches(launches);
         }
-        return p2;
-      });
-      const launches = rawLaunches.map((l, i) => {
-        let l2 = l;
-        if (typeof l2.shortcut === 'number') {
-          l2 = { ...l2, shortcut: String(l2.shortcut) };
-          migrated = true;
-        } else if (l2.shortcut === undefined && i < 10) {
-          l2 = { ...l2, shortcut: String(i === 9 ? 0 : i + 1) };
-          migrated = true;
+
+        applyThemeToDocument(s.theme);
+        setSystemLocale(locale);
+        setSettings(s);
+        setPhrases(phrases);
+        setLaunches(launches);
+        setLaunchHistory(launchHistory ?? []);
+        setLanguage(s.language === 'auto' ? detectLanguage(locale) : s.language);
+
+        initPricingData();
+
+        // Restore session if there are saved tabs with content
+        if (session && Array.isArray(session.tabs) && session.tabs.length > 0) {
+          const restoredTabs: Tab[] = session.tabs
+            .filter((t: any) => !isDashboardTab(t))
+            .map((t: Pick<Tab, 'id' | 'title' | 'content' | 'path' | 'phraseRanges'>) => ({
+              id: t.id,
+              title: t.title || 'Untitled',
+              content: t.content || '',
+              path: t.path || null,
+              dirty: false,
+              lastSavedAt: null,
+              attachedFiles: [],
+              phraseRanges: t.phraseRanges || [],
+              launchFolder: null,
+              showGitPanel: false,
+              gitFiles: [],
+              selectedGitFile: null,
+              gitFileDiff: '',
+            }));
+          if (restoredTabs.length > 0) {
+            const validActiveId = restoredTabs.find(t => t.id === session.activeTabId)
+              ? session.activeTabId
+              : restoredTabs[0].id;
+            restoreSession(restoredTabs, validActiveId);
+          }
         }
-        return l2;
-      });
-      if (migrated) {
-        window.electronAPI.savePhrases(phrases);
-        window.electronAPI.saveLaunches(launches);
-      }
-
-      setSystemLocale(locale);
-      setSettings(s);
-      setPhrases(phrases);
-      setLaunches(launches);
-      setLaunchHistory(launchHistory ?? []);
-      setLanguage(s.language === 'auto' ? detectLanguage(locale) : s.language);
-
-      initPricingData();
-
-      // Restore session if there are saved tabs with content
-      if (session && Array.isArray(session.tabs) && session.tabs.length > 0) {
-        const restoredTabs: Tab[] = session.tabs
-          .filter((t: any) => !isDashboardTab(t))
-          .map((t: Pick<Tab, 'id' | 'title' | 'content' | 'path' | 'phraseRanges'>) => ({
-            id: t.id,
-            title: t.title || 'Untitled',
-            content: t.content || '',
-            path: t.path || null,
-            dirty: false,
-            lastSavedAt: null,
-            attachedFiles: [],
-            phraseRanges: t.phraseRanges || [],
-            launchFolder: null,
-            showGitPanel: false,
-            gitFiles: [],
-            selectedGitFile: null,
-            gitFileDiff: '',
-          }));
-        if (restoredTabs.length > 0) {
-          const validActiveId = restoredTabs.find(t => t.id === session.activeTabId)
-            ? session.activeTabId
-            : restoredTabs[0].id;
-          restoreSession(restoredTabs, validActiveId);
-        }
+      } finally {
+        dismissStartupSplash();
       }
     })();
+
+    return () => {
+      window.clearTimeout(showTimer);
+    };
   }, []);
 
   // ── Autosave session whenever tabs change (debounced 600ms) ──────────
@@ -166,7 +181,7 @@ export default function App() {
   }, [tabs, activeTabId, activeTab?.content]);
 
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', settings.theme);
+    applyThemeToDocument(settings.theme);
   }, [settings.theme]);
 
   const phraseByShortcut = useMemo(() => {

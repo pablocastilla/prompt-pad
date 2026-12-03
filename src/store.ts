@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { getInitialTheme } from './theme';
 import { isDashboardTab } from './types';
 import type { Tab, Phrase, LaunchConfig, Settings, AttachedFile, LaunchHistoryEntry, PhraseRange } from './types';
 
@@ -192,7 +193,7 @@ export const useStore = create<AppState>((set, get) => ({
   deleteLaunchHistoryByLaunchId: (launchId) => set(s => ({
     launchHistory: s.launchHistory.filter(e => e.launchId !== launchId),
   })),
-  settings: { theme: 'dark', language: 'auto', useOneDrive: true, sessionSoundEnabled: true, phraseShortcutModifier: 'ctrl', launchShortcutModifier: 'ctrl+shift', openVsCodeShortcutModifier: 'ctrl+alt+shift' },
+  settings: { theme: getInitialTheme(), language: 'auto', useOneDrive: true, sessionSoundEnabled: true, phraseShortcutModifier: 'ctrl', launchShortcutModifier: 'ctrl+shift', openVsCodeShortcutModifier: 'ctrl+alt+shift' },
   setSettings: (settings) => set({ settings }),
   activePanel: null,
   setActivePanel: (panel) => set({ activePanel: panel }),

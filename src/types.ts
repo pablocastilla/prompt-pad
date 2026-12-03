@@ -445,6 +445,7 @@ export interface ElectronAPI {
   getFileInfo: (filePath: string) => Promise<{ name: string; size: number } | null>;
   saveBlob: (bytes: number[], ext: string) => Promise<{ name: string; path: string; size: number } | null>;
   pickFolder: () => Promise<string | null>;
+  showWindow?: () => Promise<void>;
   getLocale: () => Promise<string>;
   getAppVersion: () => Promise<string>;
   checkForUpdates: () => Promise<boolean>;
@@ -500,6 +501,7 @@ declare global {
   interface Window {
     electronAPI: ElectronAPI;
     __TAURI_INTERNALS__?: unknown;
+    __PROMPT_PAD_INITIAL_THEME__?: string;
     __PROMPT_PAD_TEST__?: PromptPadTestBridge;
     __TAURI_TEST__?: PromptPadTestBridge;
   }

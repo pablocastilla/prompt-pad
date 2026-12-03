@@ -203,6 +203,7 @@ The Gaudy theme is best experienced live. It features:
 - **Themed toast notifications** — even your toasts are extra
 - **Sessions board kitsch** — working sessions breathe inside a neon frame with a disco marquee header and a blinking halo dot, finished sessions get a golden VIP shine sweeping their header, errors trigger a brief dramatic shake under a red neon ring, every column header wears a carnival light strip, and the board title rolls a rainbow gradient. Gaudy toasts also announce the finale: when a watched turn finishes (`🎬 THAT'S A WRAP!`) or explodes (`💥 AGENT MELTDOWN!`) while you are on the board
 - **Reduced-motion aware** — every sessions-board animation shuts down when the OS asks for less movement
+- **Theme-matched startup splash** — the native window background, initial `data-theme` / `color-scheme`, and startup splash screen are pre-initialized from your saved theme before the first paint, so the app opens straight into Gaudy (or Light / Cyberpunk / Dark) with zero black flash while your session hydrates
 
 ![Gaudy theme](docs/screenshots/07-gaudy.png)
 
@@ -367,9 +368,10 @@ npx playwright test tests/sessions-render.spec.ts
 npx playwright test tests/sessions-interactions.spec.ts
 npx playwright test tests/sessions-gaudy.spec.ts
 npx playwright test tests/session-sound.spec.ts
+npx playwright test tests/startup-theme-splash.spec.ts
 ```
 
-Tests launch with `PROMPT_PAD_TEST_DIR` in temporary folders. App files, the WebView2 data directory (`<test-dir>/webview2-profile`), and session state are strictly isolated there, and OneDrive sync is always bypassed in test mode even if `useOneDrive: true` is present in test settings. OpenCode database discovery in test mode only reads `<test-dir>/opencode.db`, never the personal database. Rust unit tests (`npm run test:rust`) and Playwright tests cover SQLite v1/v2 & legacy schema compatibility, streaming, WAL concurrency, completion/expiry (with a controlled clock), manual hiding/restart/restore, search, tab behavior, language and themes, sound notifications, OpenCode v1/v2 API contracts, Antigravity IDE+CLI merging & 90s/RUNNING rules, Claude Code & Codex launch scripts and JSONL transcripts, OneDrive test isolation, and `latest.yml` SHA-512 update verification without ever touching OneDrive or real user CLI history.
+Tests launch with `PROMPT_PAD_TEST_DIR` in temporary folders. App files, the WebView2 data directory (`<test-dir>/webview2-profile`), and session state are strictly isolated there, and OneDrive sync is always bypassed in test mode even if `useOneDrive: true` is present in test settings. OpenCode database discovery in test mode only reads `<test-dir>/opencode.db`, never the personal database. Rust unit tests (`npm run test:rust`) and Playwright tests cover SQLite v1/v2 & legacy schema compatibility, streaming, WAL concurrency, completion/expiry (with a controlled clock), manual hiding/restart/restore, search, tab behavior, language and themes, startup theme pre-initialization and splash screen, sound notifications, OpenCode v1/v2 API contracts, Antigravity IDE+CLI merging & 90s/RUNNING rules, Claude Code & Codex launch scripts and JSONL transcripts, OneDrive test isolation, and `latest.yml` SHA-512 update verification without ever touching OneDrive or real user CLI history.
 
 ### macOS installer
 The macOS build produces a `.dmg` installer for both Intel (`x64`) and Apple Silicon (`arm64`) Macs. Download the appropriate `.dmg` from GitHub Releases, open it, and drag Prompt Pad to your Applications folder.

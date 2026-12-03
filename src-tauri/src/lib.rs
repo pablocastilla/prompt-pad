@@ -17,14 +17,70 @@ pub mod types;
 pub mod updater;
 
 use app_state::AppState;
-use tauri::{Manager, WebviewWindowBuilder};
+use tauri::{window::Color, Manager, WebviewWindowBuilder};
+
+/// Maps a normalized theme name to the initial native window background color
+/// so WebView2 / WKWebView never flashes black or white before HTML/CSS paints.
+pub fn theme_background_color(theme: &str) -> Color {
+    match storage::normalize_theme(theme) {
+        "light" => Color(0xfa, 0xfa, 0xfa, 0xff),
+        "gaudy" => Color(0x14, 0x04, 0x18, 0xff),
+        "cyberpunk" => Color(0x06, 0x09, 0x13, 0xff),
+        _ => Color(0x09, 0x09, 0x0b, 0xff),
+    }
+}
+
+/// Builds a document-creation script that sets the saved theme on `<html>` and
+/// `window.__PROMPT_PAD_INITIAL_THEME__` before the first CSS/DOM paint.
+pub fn theme_init_script(theme: &str) -> String {
+    let normalized = storage::normalize_theme(theme);
+    let theme_json =
+        serde_json::to_string(normalized).unwrap_or_else(|_| "\"dark\"".to_string());
+    let scheme = if normalized == "light" { "light" } else { "dark" };
+    format!(
+        r#"(function() {{
+  var theme = {theme_json};
+  var scheme = "{scheme}";
+  window.__PROMPT_PAD_INITIAL_THEME__ = theme;
+  function apply() {{
+    var root = document.documentElement;
+    if (!root) return false;
+    root.setAttribute("data-theme", theme);
+    var meta = document.querySelector('meta[name="color-scheme"]');
+    if (meta) meta.setAttribute("content", scheme);
+    return true;
+  }}
+  if (!apply() && typeof MutationObserver !== "undefined") {{
+    var obs = new MutationObserver(function() {{
+      if (apply()) obs.disconnect();
+    }});
+    obs.observe(document, {{ childList: true, subtree: true }});
+    document.addEventListener("DOMContentLoaded", function() {{
+      apply();
+      obs.disconnect();
+    }}, {{ once: true }});
+  }}
+  try {{
+    localStorage.setItem("prompt-pad:theme", theme);
+  }} catch (_e) {{}}
+}})();"#
+    )
+}
+
+#[tauri::command]
+fn window_show(window: tauri::WebviewWindow) -> Result<(), String> {
+    window
+        .show()
+        .map_err(|e| format!("Failed to show window: {e}"))
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app_state = AppState::from_env();
     let _ = storage::ensure_app_dirs(&app_state);
     storage::init_sync_preference(&app_state);
-    remote_server::set_remote_theme(&storage::read_saved_theme(&app_state));
+    let saved_theme = storage::read_saved_theme(&app_state);
+    remote_server::set_remote_theme(&saved_theme);
 
     let test_dir = app_state.test_dir.clone();
     let is_test_mode = test_dir.is_some();
@@ -90,6 +146,7 @@ pub fn run() {
             cli_sessions::codex_sessions_restore,
             remote_server::remote_sessions_start,
             remote_server::remote_sessions_qr,
+            window_show,
         ])
         .setup(move |app| {
             if let Some(window_config) = app
@@ -101,12 +158,27 @@ pub fn run() {
                 .cloned()
             {
                 let mut builder = WebviewWindowBuilder::from_config(app.handle(), &window_config)?;
+                builder = builder
+                    .visible(false)
+                    .background_color(theme_background_color(&saved_theme))
+                    .initialization_script(&theme_init_script(&saved_theme));
                 if let Some(ref dir) = test_dir {
                     let profile_dir = dir.join("webview2-profile");
                     std::fs::create_dir_all(&profile_dir)?;
                     builder = builder.data_directory(profile_dir);
                 }
                 builder.build()?;
+
+                // Safety net: never leave the main window hidden if the frontend fails to signal readiness.
+                let show_fallback_handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+                    if let Some(win) = show_fallback_handle.get_webview_window("main")
+                        && !win.is_visible().unwrap_or(true)
+                    {
+                        let _ = win.show();
+                    }
+                });
             }
 
             updater::setup_auto_updater(app.handle().clone());
@@ -123,4 +195,33 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running Prompt-Pad");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn theme_background_color_matches_each_theme_palette() {
+        assert_eq!(theme_background_color("gaudy"), Color(0x14, 0x04, 0x18, 0xff));
+        assert_eq!(theme_background_color("cyberpunk"), Color(0x06, 0x09, 0x13, 0xff));
+        assert_eq!(theme_background_color("light"), Color(0xfa, 0xfa, 0xfa, 0xff));
+        assert_eq!(theme_background_color("dark"), Color(0x09, 0x09, 0x0b, 0xff));
+        assert_eq!(theme_background_color("unexpected"), Color(0x09, 0x09, 0x0b, 0xff));
+    }
+
+    #[test]
+    fn theme_init_script_injects_normalized_theme_and_scheme() {
+        let gaudy_script = theme_init_script("gaudy");
+        assert!(gaudy_script.contains(r#"var theme = "gaudy";"#));
+        assert!(gaudy_script.contains(r#"var scheme = "dark";"#));
+        assert!(gaudy_script.contains("data-theme"));
+
+        let light_script = theme_init_script("light");
+        assert!(light_script.contains(r#"var theme = "light";"#));
+        assert!(light_script.contains(r#"var scheme = "light";"#));
+
+        let fallback_script = theme_init_script("not-a-theme");
+        assert!(fallback_script.contains(r#"var theme = "dark";"#));
+    }
 }

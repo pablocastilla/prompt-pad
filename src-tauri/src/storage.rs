@@ -148,14 +148,21 @@ pub fn init_sync_preference(state: &AppState) {
         .store(settings.use_one_drive == Some(true), Ordering::SeqCst);
 }
 
-/// Reads the persisted theme (`"dark"`, `"light"`, etc.) for the remote server / startup.
+/// Normalizes any persisted or user-supplied theme string to a supported theme ID.
+pub fn normalize_theme(theme: &str) -> &'static str {
+    match theme.trim().to_ascii_lowercase().as_str() {
+        "light" => "light",
+        "dark" => "dark",
+        "gaudy" => "gaudy",
+        "cyberpunk" => "cyberpunk",
+        _ => "dark",
+    }
+}
+
+/// Reads the persisted theme (`"dark"`, `"light"`, `"gaudy"`, `"cyberpunk"`) for startup.
 pub fn read_saved_theme(state: &AppState) -> String {
     let settings = read_json_or::<Settings>(&get_settings_path(state), Settings::default());
-    if settings.theme.trim().is_empty() {
-        "dark".to_string()
-    } else {
-        settings.theme
-    }
+    normalize_theme(&settings.theme).to_string()
 }
 
 fn sanitize_launches(launches: Vec<LaunchConfig>) -> Vec<LaunchConfig> {
@@ -441,5 +448,28 @@ mod tests {
         let obj = sanitized[0].as_object().unwrap();
         assert_eq!(obj.get("shortcut").and_then(|v| v.as_str()), Some("2"));
         assert!(!obj.contains_key("transientField"));
+    }
+
+    #[test]
+    fn normalize_and_read_saved_theme_handles_all_themes_and_legacy_defaults() {
+        assert_eq!(normalize_theme("gaudy"), "gaudy");
+        assert_eq!(normalize_theme("  GAUDY "), "gaudy");
+        assert_eq!(normalize_theme("light"), "light");
+        assert_eq!(normalize_theme("cyberpunk"), "cyberpunk");
+        assert_eq!(normalize_theme("dark"), "dark");
+        assert_eq!(normalize_theme(""), "dark");
+        assert_eq!(normalize_theme("unknown-legacy"), "dark");
+
+        let dir = make_temp_dir("saved-theme");
+        let state = make_state(dir.clone(), true);
+        assert_eq!(read_saved_theme(&state), "dark");
+
+        atomic_write(&dir.join("settings.json"), r#"{"language":"es"}"#).unwrap();
+        assert_eq!(read_saved_theme(&state), "dark");
+
+        atomic_write(&dir.join("settings.json"), r#"{"theme":"gaudy"}"#).unwrap();
+        assert_eq!(read_saved_theme(&state), "gaudy");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

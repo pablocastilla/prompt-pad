@@ -65,6 +65,7 @@ export function createTauriElectronAPI(): ElectronAPI {
 
     // Dialogs & system
     pickFolder: () => invokeTauri('dialog_pick_folder'),
+    showWindow: () => (isTauriRuntime() ? invokeTauri('window_show') : Promise.resolve()),
     getLocale: () => invokeTauri('system_locale'),
     getAppVersion: () => invokeTauri('app_version'),
 

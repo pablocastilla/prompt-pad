@@ -1,13 +1,162 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:;" />
+    <script src="/theme-init.js"></script>
+    <style>
+      :root {
+        --splash-bg: #09090b;
+        --splash-card-bg: rgba(24, 24, 27, 0.92);
+        --splash-card-border: #27272a;
+        --splash-card-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+        --splash-mark: #818cf8;
+        --splash-title: #f4f4f5;
+        --splash-bar-track: rgba(255, 255, 255, 0.08);
+        --splash-bar-fill: linear-gradient(90deg, #6366f1, #818cf8, #a5b4fc);
+        --splash-backdrop: none;
+      }
+      [data-theme="light"] {
+        --splash-bg: #fafafa;
+        --splash-card-bg: rgba(255, 255, 255, 0.96);
+        --splash-card-border: #e4e4e7;
+        --splash-card-shadow: 0 12px 32px rgba(0, 0, 0, 0.08);
+        --splash-mark: #6366f1;
+        --splash-title: #18181b;
+        --splash-bar-track: rgba(24, 24, 27, 0.08);
+        --splash-bar-fill: linear-gradient(90deg, #4f46e5, #6366f1, #818cf8);
+      }
+      [data-theme="gaudy"] {
+        --splash-bg: #140418;
+        --splash-card-bg: rgba(33, 10, 41, 0.86);
+        --splash-card-border: rgba(255, 196, 228, 0.28);
+        --splash-card-shadow: 0 0 36px rgba(255, 120, 200, 0.24), 0 0 70px rgba(255, 226, 138, 0.12);
+        --splash-mark: #ffe28a;
+        --splash-title: #fff4d2;
+        --splash-bar-track: rgba(255, 196, 228, 0.14);
+        --splash-bar-fill: linear-gradient(90deg, #67f5e6, #ffe28a, #ff78c8, #67f5e6);
+        --splash-backdrop:
+          radial-gradient(circle at 14% 20%, rgba(255, 120, 200, 0.24), transparent 28%),
+          radial-gradient(circle at 86% 16%, rgba(255, 226, 138, 0.16), transparent 22%),
+          radial-gradient(circle at 20% 82%, rgba(103, 245, 230, 0.14), transparent 24%),
+          linear-gradient(135deg, #140418 0%, #2a0b33 45%, #1d0824 100%);
+      }
+      [data-theme="cyberpunk"] {
+        --splash-bg: #060913;
+        --splash-card-bg: rgba(8, 14, 25, 0.94);
+        --splash-card-border: rgba(80, 226, 255, 0.28);
+        --splash-card-shadow: 0 18px 50px rgba(0, 0, 0, 0.45), 0 0 28px rgba(71, 233, 255, 0.14);
+        --splash-mark: #47e9ff;
+        --splash-title: #dff8ff;
+        --splash-bar-track: rgba(71, 233, 255, 0.12);
+        --splash-bar-fill: linear-gradient(90deg, #47e9ff, #ff4fd8, #47e9ff);
+        --splash-backdrop:
+          radial-gradient(circle at 18% 20%, rgba(71, 233, 255, 0.14), transparent 26%),
+          radial-gradient(circle at 84% 80%, rgba(255, 79, 216, 0.12), transparent 26%),
+          linear-gradient(135deg, #060913 0%, #0b1220 50%, #060913 100%);
+      }
+      html, body {
+        margin: 0;
+        height: 100%;
+        background-color: var(--splash-bg);
+      }
+      .startup-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background-color: var(--splash-bg);
+        background-image: var(--splash-backdrop);
+        opacity: 1;
+        transition: opacity 0.28s ease-out;
+      }
+      .startup-splash[data-state="leaving"] {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .startup-splash-card {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+        min-width: 240px;
+        padding: 28px 36px;
+        border-radius: 16px;
+        background: var(--splash-card-bg);
+        border: 1px solid var(--splash-card-border);
+        box-shadow: var(--splash-card-shadow);
+      }
+      .startup-splash-mark {
+        font-size: 34px;
+        line-height: 1;
+        color: var(--splash-mark);
+      }
+      [data-theme="gaudy"] .startup-splash-mark {
+        text-shadow: 0 0 14px rgba(255, 226, 138, 0.48), 2px 0 0 rgba(103, 245, 230, 0.35), -2px 0 0 rgba(255, 120, 200, 0.35);
+      }
+      .startup-splash-title {
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+        font-size: 18px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        color: var(--splash-title);
+      }
+      [data-theme="gaudy"] .startup-splash-title {
+        letter-spacing: 0.08em;
+        text-shadow: 0 0 12px rgba(255, 120, 200, 0.36);
+      }
+      .startup-splash-bar {
+        position: relative;
+        width: 148px;
+        height: 4px;
+        border-radius: 999px;
+        overflow: hidden;
+        background: var(--splash-bar-track);
+      }
+      .startup-splash-bar-fill {
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        background: var(--splash-bar-fill);
+        background-size: 200% 100%;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        [data-theme="gaudy"] .startup-splash-mark {
+          animation: startup-gaudy-mark 2s ease-in-out infinite;
+        }
+        .startup-splash-bar-fill {
+          animation: startup-bar-shimmer 1.15s linear infinite;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .startup-splash {
+          transition-duration: 0.1s;
+        }
+      }
+      @keyframes startup-gaudy-mark {
+        0%, 100% { transform: rotate(-6deg) scale(1); }
+        50% { transform: rotate(4deg) scale(1.08); }
+      }
+      @keyframes startup-bar-shimmer {
+        0% { transform: translateX(-45%); }
+        100% { transform: translateX(45%); }
+      }
+    </style>
     <link rel="icon" type="image/png" href="/resources/icon.png" />
     <title></title>
   </head>
   <body>
+    <div id="startup-splash" class="startup-splash" data-state="loading" aria-hidden="true">
+      <div class="startup-splash-card">
+        <div class="startup-splash-mark">⌘</div>
+        <div class="startup-splash-title">Prompt Pad</div>
+        <div class="startup-splash-bar"><span class="startup-splash-bar-fill"></span></div>
+      </div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

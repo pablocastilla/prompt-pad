@@ -204,9 +204,7 @@ test.describe('Settings panel', () => {
       // Version element should be visible
       const versionEl = page.locator('.settings-version');
       await expect(versionEl).toBeVisible();
-
-      const text = await versionEl.textContent();
-      expect(text).toContain(APP_VERSION);
+      await expect(versionEl).toContainText(APP_VERSION);
 
       await app.close();
       app = null;
