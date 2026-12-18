@@ -194,6 +194,16 @@ export async function launchTauriApp(
       undefined,
       { timeout: timeoutMs },
     );
+    // Wait until App's initial async load (settings, launches, phrases, session)
+    // has been applied so shortcut/launch tests never race the startup fetch.
+    await page.waitForFunction(
+      () => document.documentElement.getAttribute('data-startup-ready') === 'true',
+      undefined,
+      { timeout: timeoutMs },
+    );
+    await page.evaluate(
+      () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    );
 
     let closed = false;
     const close = async () => {

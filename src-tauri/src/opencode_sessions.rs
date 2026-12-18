@@ -935,6 +935,33 @@ fn read_v2(
         .prepare("SELECT id, type, data, time_created FROM session_message WHERE session_id = ? ORDER BY time_created DESC, seq DESC LIMIT 20")
         .map_err(|e| e.to_string())?;
 
+    // OpenCode 2.3+ externalizes assistant parts into `session_part` and leaves
+    // `session_message.data.content` empty. Older databases have no part table,
+    // so the inline content path stays as the fallback.
+    let part_columns = if tables.contains("session_part") {
+        table_columns(db, "session_part")?
+    } else {
+        HashSet::new()
+    };
+    let has_session_part = ["message_id", "ordinal", "data"]
+        .iter()
+        .all(|c| part_columns.contains(*c));
+    let mut parts_stmt = if has_session_part {
+        let type_col = if part_columns.contains("type") {
+            "type"
+        } else {
+            "NULL AS type"
+        };
+        Some(
+            db.prepare(&format!(
+                "SELECT ordinal, {type_col}, data FROM session_part WHERE message_id = ? ORDER BY ordinal ASC"
+            ))
+            .map_err(|e| e.to_string())?,
+        )
+    } else {
+        None
+    };
+
     let mut child_by_title: HashMap<String, String> = HashMap::new();
     for candidate in &rows {
         if let Some(ref pid) = candidate.parent_id
@@ -1085,7 +1112,49 @@ fn read_v2(
                     });
                 }
             } else if msg.msg_type == "assistant" {
-                activity.extend(content_activity(info.get("content"), "assistant", &msg.id));
+                let inline_content = info.get("content");
+                let has_inline_content = inline_content
+                    .and_then(|c| c.as_array())
+                    .is_some_and(|items| !items.is_empty());
+                if has_inline_content {
+                    activity.extend(content_activity(inline_content, "assistant", &msg.id));
+                } else if let Some(stmt) = parts_stmt.as_mut() {
+                    let part_rows = stmt
+                        .query_map([&msg.id], |r| {
+                            Ok((
+                                r.get::<_, Option<i64>>(0)?,
+                                r.get::<_, Option<String>>(1)?,
+                                r.get::<_, Option<String>>(2)?,
+                            ))
+                        })
+                        .map_err(|e| e.to_string())?;
+                    let mut part_values: Vec<Value> = Vec::new();
+                    for part_row in part_rows {
+                        let (ordinal, part_type, part_data) =
+                            part_row.map_err(|e| e.to_string())?;
+                        let mut part = parse_object(part_data.as_deref());
+                        if !part.contains_key("type")
+                            && let Some(t) = part_type.as_deref().filter(|s| !s.is_empty())
+                        {
+                            part.insert("type".to_string(), Value::String(t.to_string()));
+                        }
+                        if !part.is_empty() {
+                            if let Some(ord) = ordinal
+                                && !part.contains_key("ordinal")
+                            {
+                                part.insert("ordinal".to_string(), Value::from(ord));
+                            }
+                            part_values.push(Value::Object(part));
+                        }
+                    }
+                    if !part_values.is_empty() {
+                        activity.extend(content_activity(
+                            Some(&Value::Array(part_values)),
+                            "assistant",
+                            &msg.id,
+                        ));
+                    }
+                }
             } else if msg.msg_type == "synthetic" {
                 let meta = info.get("metadata").and_then(|m| m.as_object());
                 if meta.and_then(|m| m.get("source")).and_then(|v| v.as_str()) == Some("subagent")
@@ -1659,6 +1728,119 @@ mod tests {
         drop(conn);
         let snap2 = read_opencode_sessions(Some(&db_path), &hidden_path, now).unwrap();
         assert_eq!(snap2.sessions.len(), 2);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_v2_session_part_externalized_activity() {
+        let dir = temp_dir("v2-session-part");
+        let db_path = dir.join("opencode.db");
+        let hidden_path = dir.join("hidden.json");
+        let conn = setup_v1_v2_db(&db_path);
+        let now = 1_700_000_000_000_i64;
+        conn.execute_batch(
+            "CREATE TABLE session_part (
+               message_id TEXT NOT NULL, session_id TEXT, ordinal INTEGER NOT NULL,
+               type TEXT NOT NULL, call_id TEXT, time_created INTEGER, time_updated INTEGER,
+               data TEXT NOT NULL, PRIMARY KEY (message_id, ordinal)
+             );",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO session_v2 (id, slug, title, directory, parent_id, agent, model, time_created, time_updated, time_idle, time_archived)
+             VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, NULL, NULL)",
+            rusqlite::params![
+                "ext",
+                "ext",
+                "Externalized session",
+                "C:\\p\\ext",
+                "build",
+                json!({"id": "deepseek", "providerID": "opencode-go"}).to_string(),
+                now - 20_000,
+                now - 5_000
+            ],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?, ?)",
+            rusqlite::params!["ext-u", "ext", "user", 1, now - 19_000, now - 19_000, json!({"text": "Run the checks"}).to_string()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?, ?)",
+            rusqlite::params![
+                "ext-a", "ext", "assistant", 2, now - 10_000, now - 10_000,
+                json!({
+                    "agent": "build",
+                    "model": {"id": "deepseek", "providerID": "opencode-go"},
+                    "content": [],
+                    "finish": "stop",
+                    "time": {"created": now - 10_000, "completed": now - 6_000}
+                }).to_string()
+            ],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO session_part VALUES (?, ?, ?, ?, NULL, ?, ?, ?)",
+            rusqlite::params!["ext-a", "ext", 0, "reasoning", now - 9_000, now - 9_000, json!({"type": "reasoning", "text": "HIDDEN REASONING"}).to_string()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO session_part VALUES (?, ?, ?, ?, NULL, ?, ?, ?)",
+            rusqlite::params!["ext-a", "ext", 1, "text", now - 8_000, now - 8_000, json!({"type": "text", "text": "All checks passed."}).to_string()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO session_part VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            rusqlite::params![
+                "ext-a", "ext", 2, "tool", "call_1", now - 7_000, now - 7_000,
+                json!({
+                    "type": "tool",
+                    "name": "shell",
+                    "state": {
+                        "status": "completed",
+                        "input": {"command": "cargo test"},
+                        "content": [{"type": "text", "text": "12 passed"}]
+                    }
+                }).to_string()
+            ],
+        )
+        .unwrap();
+
+        let snap = read_opencode_sessions(Some(&db_path), &hidden_path, now).unwrap();
+        let session = snap.sessions.iter().find(|s| s.id == "ext").unwrap();
+        assert_eq!(session.status, OpenCodeSessionStatus::Completed);
+        assert_eq!(session.model, "opencode-go/deepseek");
+        assert_eq!(session.activity.len(), 3); // user + text + tool (reasoning skipped)
+        assert_eq!(session.activity[0].text, "Run the checks");
+        assert_eq!(session.activity[1].text, "All checks passed.");
+        let tool = &session.activity[2];
+        assert_eq!(tool.tool.as_deref(), Some("shell"));
+        assert_eq!(tool.input.as_deref(), Some("cargo test"));
+        assert_eq!(tool.output.as_deref(), Some("12 passed"));
+        assert!(session
+            .activity
+            .iter()
+            .all(|a| !a.text.contains("HIDDEN REASONING")));
+
+        // Older schema without a session_part table still reads inline content.
+        conn.execute_batch("DROP TABLE session_part;").unwrap();
+        conn.execute(
+            "INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?, ?)",
+            rusqlite::params![
+                "ext-a2", "ext", "assistant", 3, now - 4_000, now - 4_000,
+                json!({"content": [{"type": "text", "text": "Inline fallback"}]}).to_string()
+            ],
+        )
+        .unwrap();
+        drop(conn);
+        let snap2 = read_opencode_sessions(Some(&db_path), &hidden_path, now).unwrap();
+        let session2 = snap2.sessions.iter().find(|s| s.id == "ext").unwrap();
+        assert!(session2
+            .activity
+            .iter()
+            .any(|a| a.text == "Inline fallback"));
 
         let _ = fs::remove_dir_all(&dir);
     }

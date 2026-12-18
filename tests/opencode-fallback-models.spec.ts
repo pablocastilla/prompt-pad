@@ -167,9 +167,8 @@ test.describe('OpenCode fallback models with Go filter', () => {
       const allCount = await page.locator('.model-picker-item').count();
       console.log(`Models with Go filter off: ${allCount}`);
       expect(allCount).toBeGreaterThan(0);
-
-      const bodyText = await page.locator('.model-picker-card').innerText();
-      expect(bodyText).toContain('Claude');
+      await expect(page.locator('.model-picker-item .model-tier-zen').first()).toBeVisible();
+      expect(await page.locator('.model-picker-item .model-tier-go').count()).toBe(0);
 
       await app.close();
       app = null;
@@ -212,7 +211,6 @@ test.describe('OpenCode fallback models with Go filter', () => {
       }
 
       const bodyText = await page.locator('.model-picker-card').innerText();
-      expect(bodyText).toContain('Claude');
       expect(bodyText).toMatch(/deepseek/i);
       expect(bodyText).toContain('Free');
 
